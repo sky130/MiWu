@@ -84,10 +84,14 @@ class DeviceTileService : LayoutTileService() {
             horizontalAlignment = HorizontalAlignment.Center,
             verticalAlignment = VerticalAlignment.Center
         ) {
-            if (favoriteDeviceRepository.devices.value.isEmpty() || accountRepository.currentUser == null) {
-                Text(text = "hello tile")
-            } else {
-                Page(favoriteDeviceRepository.devices.value)
+            when {
+                accountRepository.currentUser == null ->
+                    Text(text = getString(R.string.tile_login_required))
+
+                favoriteDeviceRepository.devices.value.isEmpty() ->
+                    Text(text = getString(R.string.tile_no_devices))
+
+                else -> Page(favoriteDeviceRepository.devices.value)
             }
         }
     }

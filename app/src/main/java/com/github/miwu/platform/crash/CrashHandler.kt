@@ -17,7 +17,6 @@ import java.io.FileWriter
 import java.io.IOException
 import java.io.PrintWriter
 import java.lang.reflect.InvocationTargetException
-import org.koin.core.annotation.Named
 import org.koin.core.annotation.Provided
 import org.koin.core.annotation.Singleton
 
@@ -31,10 +30,12 @@ class CrashHandler(
     private var defaultHandler: Thread.UncaughtExceptionHandler? = null
 
     override val path: String by lazy {
-        appContext.getExternalFilesDir("")!!.resolve("Crash").path + File.separator
+        val root = appContext.getExternalFilesDir(null) ?: appContext.filesDir
+        root.resolve(CRASH_DIRECTORY).path + File.separator
     }
 
     fun install() {
+        if (Thread.getDefaultUncaughtExceptionHandler() === this) return
         defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler(this)
     }
@@ -42,7 +43,7 @@ class CrashHandler(
     override suspend fun readLatest(): String = withContext(ioDispatcher) {
         try {
             File(path)
-                .listFiles()
+                .listFiles { file -> file.isFile && file.extension == LOG_EXTENSION }
                 ?.maxByOrNull(File::lastModified)
                 ?.readText()
                 .orEmpty()
@@ -54,12 +55,14 @@ class CrashHandler(
     }
 
     override fun uncaughtException(thread: Thread, error: Throwable) {
-        try {
+        val saved = runCatching {
             settingsRepository.hasPendingCrash = true
             dumpException(error)
-        } catch (_: IOException) {
-            defaultHandler?.uncaughtException(thread, error)
-            return
+        }.isSuccess
+        if (!saved) {
+            defaultHandler
+                ?.takeUnless { it === this }
+                ?.let { handler -> runCatching { handler.uncaughtException(thread, error) } }
         }
         Process.killProcess(Process.myPid())
     }
@@ -68,7 +71,7 @@ class CrashHandler(
     @Throws(IOException::class)
     private fun dumpException(error: Throwable) {
         val directory = File(path).apply { mkdirs() }
-        val file = directory.resolve("${System.currentTimeMillis()}.log")
+        val file = directory.resolve("${System.currentTimeMillis()}.$LOG_EXTENSION")
         PrintWriter(BufferedWriter(FileWriter(file))).use { writer ->
             writer.println(error::class.java.name)
             writer.println("----------------")
@@ -95,5 +98,10 @@ class CrashHandler(
             println("Model: ${Build.MODEL}")
             println("CPU ABI: ${Build.SUPPORTED_ABIS.contentToString()}")
         }
+    }
+
+    private companion object {
+        const val CRASH_DIRECTORY = "Crash"
+        const val LOG_EXTENSION = "log"
     }
 }

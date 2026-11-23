@@ -72,11 +72,6 @@
 
             <Button
                 style="@style/Wear.Button"
-                android:onClick="@{()->fragment.startSmartActivity()}"
-                android:text="全屋环境" />
-
-            <Button
-                style="@style/Wear.Button"
                 android:onClick="@{()->fragment.startAboutActivity()}"
                 android:text="@string/goto_license" />
 

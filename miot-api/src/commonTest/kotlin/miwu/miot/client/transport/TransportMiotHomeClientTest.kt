@@ -45,9 +45,29 @@ class TransportMiotHomeClientTest {
         )
     }
 
+    @Test
+    fun getDevicesPreservesBusinessErrorTypeAndCode() = runBlocking {
+        val client = FakeHomeClient(
+            devicesResponse = MiotResponse(
+                code = -1,
+                message = "no permit",
+                result = DeviceList(hasMore = false, maxDid = ""),
+            ),
+        )
+
+        val error = assertFailsWith<MiotBusinessException> {
+            client.getDevices(home(id = "123", uid = 456L)).getOrThrow()
+        }
+
+        assertEquals(-1, error.code)
+        assertEquals("Get devices failed: no permit", error.message)
+    }
+
     private class FakeHomeClient(
         private val runSceneResponse: MiotResponse<JsonElement> =
             MiotResponse(code = 0, result = JsonNull),
+        private val devicesResponse: MiotResponse<DeviceList> =
+            MiotResponse(0, result = DeviceList(hasMore = false, maxDid = "")),
     ) : TransportMiotHomeClient() {
         var devicesBody: GetDevices? = null
         var runSceneBody: RunNewScene? = null
@@ -59,7 +79,7 @@ class TransportMiotHomeClientTest {
 
         override suspend fun requestDevices(body: GetDevices): MiotResponse<DeviceList> {
             devicesBody = body
-            return MiotResponse(0, result = DeviceList(hasMore = false, maxDid = ""))
+            return devicesResponse
         }
 
         override suspend fun requestScenes(body: GetScene) =

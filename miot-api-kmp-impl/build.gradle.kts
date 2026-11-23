@@ -53,7 +53,6 @@ kotlin {
             }
         }
 
-        jsMain.dependencies { }
     }
 }
 

@@ -18,8 +18,10 @@ import miwu.miot.kmp.service.HomeService
 import miwu.miot.kmp.service.createHomeService
 import miwu.miot.kmp.impl.provider.buildLoginQrCodeUrl
 import miwu.miot.kmp.impl.provider.findSetCookie
+import miwu.miot.kmp.impl.provider.isLoginTimeout
 import miwu.miot.kmp.utils.MiotAuthHttpClient
 import miwu.miot.kmp.utils.MiotAuthKtorfit
+import miwu.miot.exception.MiotTimeoutException
 import miwu.miot.model.MiotUser
 import miwu.miot.model.request.GetDevices
 
@@ -71,6 +73,14 @@ class MiotTransportContractTest {
         )
 
         assertEquals("expected", headers.findSetCookie("serviceToken")?.value)
+    }
+
+    @Test
+    fun wrappedLoginTimeoutIsClassifiedAsTimeout() {
+        val timeout = MiotTimeoutException("Login")
+        val wrapped = IllegalStateException("request failed", timeout)
+
+        assertEquals(true, wrapped.isLoginTimeout())
     }
 
     private fun contractService(

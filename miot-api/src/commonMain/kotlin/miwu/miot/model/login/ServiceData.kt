@@ -5,6 +5,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class ServiceData(
-    @SerialName("location") val location: String,
-    @SerialName("ssecurity") val securityToken: String
+    @SerialName("location") val location: String = "",
+    @SerialName("ssecurity") val securityToken: String = ""
 )

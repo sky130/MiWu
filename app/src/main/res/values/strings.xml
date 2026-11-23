@@ -7,6 +7,8 @@
     <string name="qrcode_btn_login">扫码登录</string>
     <string name="pw_btn_login">账号密码登录</string>
     <string name="tile_description">快捷操作</string>
+    <string name="tile_login_required">请先登录米屋</string>
+    <string name="tile_no_devices">暂无收藏设备</string>
     <string name="edit_favorite">修改收藏</string>
     <string name="toast_user_pwd_not_null">账号密码不能为空</string>
     <string name="toast_login_failure">登录失败,请检查账号密码是否正确</string>
@@ -29,6 +31,7 @@
     <string name="goto_license">关于米屋</string>
     <string name="scene_tip">当前家庭暂无场景</string>
     <string name="scene_small_tip">打开手机端应用添加场景</string>
+    <string name="scene_edit_in_phone">请在手机端米家应用中编辑场景</string>
     <string name="device_tip">当前家庭暂无设备</string>
     <string name="device_small_tip">打开手机端应用添加设备</string>
     <string name="device_opened">已开启</string>

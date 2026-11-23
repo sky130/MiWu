@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import miwu.miot.model.miot.MiotHome
 import org.koin.core.annotation.KoinViewModel
@@ -24,17 +25,14 @@ class HomeViewModel(
     val event: StateFlow<Event?> = mutableEvent.asStateFlow()
 
     val homeList = homeRepository.homes
-        .map { it.getOrNull() ?: emptyList() }
+        .mapNotNull { it.getOrNull() }
         .asLiveData()
 
     fun isCurrentHome(item: MiotHome) = item.id.toLong() == settingsRepository.selectedHomeId
 
     fun getDesc(item: MiotHome): String {
         return if (!item.isShareHome) {
-            var deviceSize = item.dids.size
-            for (i in item.rooms) {
-                deviceSize += i.dids.size
-            }
+            val deviceSize = (item.dids + item.rooms.flatMap { it.dids }).distinct().size
             R.string.home_desc.string.format(item.rooms.size, deviceSize)
         } else {
             R.string.home_desc_share.string

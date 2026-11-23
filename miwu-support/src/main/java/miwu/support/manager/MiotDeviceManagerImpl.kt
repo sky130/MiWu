@@ -73,18 +73,24 @@ class MiotDeviceManagerImpl internal constructor(
     private val deviceUrn = Urn.parseFrom(deviceSpecType)
     private val dirtyProperties = ConcurrentHashMap<Pair<Int, Int>, Long>()
     private val latestValues = ConcurrentHashMap<Pair<Int, Int>, Any?>()
-    private val job = SupervisorJob()
-    private val scope = CoroutineScope(job + workDispatcher)
-    private val miot: MiotDeviceClient by lazy {
-        miot ?: mockMiotDeviceClient(
-            deviceUrn.name,
-            scope,
-            specAtt,
-            device
-        ).apply {
-            if (this is MockMiotDeviceClient) onInit()
+    private var propertiesById: Map<Pair<Int, Int>, SpecAtt.Property> = emptyMap()
+    private val lifecycleLock = Any()
+    private val externalMiot = miot
+    private var job = SupervisorJob()
+    private var scope = CoroutineScope(job + workDispatcher)
+    private var initialized = false
+    private var mockMiot: MiotDeviceClient? = null
+    private val miot: MiotDeviceClient
+        get() = externalMiot ?: synchronized(lifecycleLock) {
+            mockMiot ?: mockMiotDeviceClient(
+                deviceUrn.name,
+                scope,
+                specAtt,
+                device
+            ).apply {
+                if (this is MockMiotDeviceClient) onInit()
+            }.also { mockMiot = it }
         }
-    }
     private lateinit var specAtt: SpecAtt
 
     override val layout = MiwuWidgetLayout()
@@ -100,11 +106,21 @@ class MiotDeviceManagerImpl internal constructor(
      * 4. 启动属性轮询
      */
     override fun init() {
-        scope.launch {
+        val activeScope = synchronized(lifecycleLock) {
+            if (initialized && job.isActive) return
+            if (!job.isActive) {
+                job = SupervisorJob()
+                scope = CoroutineScope(job + workDispatcher)
+                mockMiot = null
+            }
+            initialized = true
+            scope
+        }
+        activeScope.launch {
             initDevice()
             initWidgets()
             withContext(dispatcher) { callback?.onDeviceInitiated() }
-            run()
+            run(activeScope)
         }
     }
 
@@ -114,10 +130,17 @@ class MiotDeviceManagerImpl internal constructor(
      * 取消协程任务，清空布局，回收所有 widget 资源。
      */
     override fun stop() {
-        job.cancel()
+        synchronized(lifecycleLock) {
+            initialized = false
+            job.cancel()
+            mockMiot = null
+        }
         layout.clear()
         widgetHolders.forEach { it.recycler() }
         widgetHolders.clear()
+        dirtyProperties.clear()
+        latestValues.clear()
+        propertiesById = emptyMap()
     }
 
     /**
@@ -137,7 +160,7 @@ class MiotDeviceManagerImpl internal constructor(
      *
      * 在协程中循环调用 [forEach] 获取最新属性值，间隔为 [REFRESH_INTERVAL] 毫秒。
      */
-    private fun run() {
+    private fun run(scope: CoroutineScope) {
         scope.launch {
             while (true) {
                 forEach()
@@ -155,6 +178,14 @@ class MiotDeviceManagerImpl internal constructor(
         val att = getAtt() ?: return
 
         specAtt = att
+        propertiesById = att.services
+            .asSequence()
+            .flatMap { service ->
+                service.properties.orEmpty().asSequence().map { property ->
+                    (service.iid to property.iid) to property
+                }
+            }
+            .toMap()
         withContext(dispatcher) { callback?.onDeviceAttLoaded(att) }
         cache.putSpecAtt(deviceSpecType, att)
 
@@ -178,14 +209,15 @@ class MiotDeviceManagerImpl internal constructor(
     override fun updateValue(siid: Int, piid: Int, value: Any) {
         scope.launch {
             val key = siid to piid
+            val normalizedValue = propertiesById[key]?.normalizeValue(value) ?: value
             val previousValue = latestValues[key]
             dirtyProperties[key] = System.currentTimeMillis()
 
-            notifyValue(siid, piid, value)
+            notifyValue(siid, piid, normalizedValue)
 
-            val result = miot.set(device, arrayOf(siid to piid to value))
+            val result = miot.set(device, arrayOf(siid to piid to normalizedValue))
             if (result.isSuccess) {
-                latestValues[key] = value
+                latestValues[key] = normalizedValue
                 scope.launch {
                     delay(STALE_PROTECTION_BUFFER)
                     dirtyProperties.remove(key)
@@ -287,17 +319,21 @@ class MiotDeviceManagerImpl internal constructor(
         for (holder in widgetHolders) {
             val widget = holder.widget
             for (att in list) {
+                if (att.code != 0) continue
+                val value = att.value
+                    ?.let { propertiesById[att.siid to att.piid]?.normalizeValue(it) ?: it }
+                    ?: continue
                 val attKey = att.siid to att.piid
-                att.value?.let { latestValues[attKey] = it }
+                latestValues[attKey] = value
 
                 // 跳过脏属性, 本地值优先于可能过时的云端值
                 if (dirtyProperties.containsKey(attKey)) continue
 
                 if (attKey == widget.siid to widget.piid) {
-                    widget.updateValue(att.value)
+                    widget.updateValue(value)
                 }
                 if (attKey in widget.piidList) {
-                    widget.updateValue(att.siid, att.piid, att.value)
+                    widget.updateValue(att.siid, att.piid, value)
                 }
             }
         }
@@ -344,8 +380,9 @@ class MiotDeviceManagerImpl internal constructor(
      */
     private fun MiwuWidget<*>.updateValue(siid: Int, piid: Int, value: Any?) {
         if (siid to piid !in piidList) return
+        value ?: return
         runCatching {
-            onValueChange(siid, piid, value!!)
+            onValueChange(siid, piid, value)
         }.recoverCatching {
             onValueChange(siid, piid, value.toString() as Any)
         }

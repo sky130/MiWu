@@ -10,9 +10,4 @@ class CrashActivity : ViewActivityX<Binding>(Binding::inflate) {
     override fun init() {
         viewModel.load()
     }
-
-    override fun onDestroy() {
-        viewModel.acknowledgeCrash()
-        super.onDestroy()
-    }
 }

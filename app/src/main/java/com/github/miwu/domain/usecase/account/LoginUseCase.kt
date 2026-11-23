@@ -5,6 +5,7 @@ import com.github.miwu.domain.repository.AccountRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import miwu.miot.exception.MiotBusinessException
 import miwu.miot.model.MiotUser
 import miwu.miot.provider.MiotLoginProvider
 import org.koin.core.annotation.Factory
@@ -22,7 +23,11 @@ class LoginUseCase(
 
     suspend fun generateQrCode(): Result<QrCodeData> = withContext(ioDispatcher) {
         loginProvider.generateLoginQrCode().rethrowCancellation().mapCatching { response ->
-            val qrCode = response.toQrCode() ?: error("generate login qrcode failure")
+            val qrCode = response.toQrCode() ?: throw MiotBusinessException(
+                response.code,
+                "Generate login QR code failed: " +
+                    (response.description.ifBlank { response.desc.ifBlank { "invalid response" } }),
+            )
             QrCodeData(qrCode.data, qrCode.loginUrl)
         }
     }

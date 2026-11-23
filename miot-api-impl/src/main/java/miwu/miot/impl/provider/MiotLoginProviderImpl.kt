@@ -2,6 +2,8 @@ package miwu.miot.impl.provider
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineDispatcher
 import miwu.dispatchers.IoDispatcher
@@ -16,6 +18,7 @@ import miwu.miot.exception.MiotAuthException
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.exception.MiotConnectionException
 import miwu.miot.exception.MiotHttpException
+import miwu.miot.exception.MiotNetworkException
 import miwu.miot.exception.MiotTimeoutException
 import miwu.miot.model.MiotUser
 import miwu.miot.model.login.Login
@@ -48,48 +51,41 @@ class MiotLoginProviderImpl(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : MiotLoginProvider {
     private val cookieJar = SimpleCookieJar()
+    /** Passport cookies are part of one login transaction and must not cross flows. */
+    private val sessionMutex = Mutex()
     private val miotLoginClient = OkHttpClient {
         userAgent(MI_HOME_USER_AGENT)
         cookieJar(cookieJar)
         readTimeout(5, TimeUnit.MINUTES)
     }
 
-    override suspend fun login(user: String, pwd: String): Result<MiotUser> = runCatchingSuspend {
-        cookieJar.clear()
-        val sidDetails = getLocation().getOrThrow()
-        val pwdHash = pwd.md5()
-        val body = FormBody {
-            add("qs", sidDetails.qs ?: "")
-            add("sid", sidDetails.sid ?: "")
-            add("_sign", sidDetails.sign ?: "")
-            add("callback", sidDetails.callback ?: "")
-            add("user", user)
-            add("hash", pwdHash)
-            add("_json", "true")
-        }
-        get<String>(SERVICE_LOGIN_AUTH_URL, body)
-            .getOrThrow()
-            .to<Login>()
-            .getOrThrow()
-            .execute()
-            .getOrThrow()
-    }
-
-    override suspend fun loginByQrCode(loginUrl: String): Result<MiotUser> = runCatchingSuspend {
-        cookieJar.clear()
-        get<String>(loginUrl)
-            .getOrThrow()
-            .removePrefix()
-            .to<Login>()
-            .getOrThrow()
-            .also {
-                val (location, securityToken) = getServiceData().getOrThrow()
-                it.location = location
-                it.ssecurity = securityToken
+    override suspend fun login(user: String, pwd: String): Result<MiotUser> =
+        sessionMutex.withLock {
+            runCatchingSuspend {
+                cookieJar.clear()
+                val sidDetails = getLocation().getOrThrow()
+                val pwdHash = pwd.md5()
+                val body = FormBody {
+                    add("qs", sidDetails.qs ?: "")
+                    add("sid", sidDetails.sid ?: "")
+                    add("_sign", sidDetails.sign ?: "")
+                    add("callback", sidDetails.callback ?: "")
+                    add("user", user)
+                    add("hash", pwdHash)
+                    add("_json", "true")
+                }
+                get<String>(SERVICE_LOGIN_AUTH_URL, body)
+                    .getOrThrow()
+                    .removePrefix()
+                    .to<Login>()
+                    .getOrThrow()
+                    .execute()
+                    .getOrThrow()
             }
-            .execute()
-            .getOrThrow()
-    }
+        }
+
+    override suspend fun loginByQrCode(loginUrl: String): Result<MiotUser> =
+        sessionMutex.withLock { executeQrLogin(loginUrl) }
 
     override suspend fun loginByQrCode(
         loginUrl: String,
@@ -98,66 +94,78 @@ class MiotLoginProviderImpl(
         onFailure: suspend CoroutineScope.(Throwable?) -> Unit,
         context: CoroutineContext
     ): Unit = withContext(ioDispatcher) {
-        cookieJar.clear()
-        try {
-            get<String>(loginUrl)
-                .getOrThrow()
-                .removePrefix()
-                .to<Login>()
-                .getOrThrow()
-                .also {
-                    val (location, securityToken) = getServiceData().getOrThrow()
-                    it.location = location
-                    it.ssecurity = securityToken
+        val result = sessionMutex.withLock { executeQrLogin(loginUrl) }
+        result.fold(
+            onSuccess = { user -> withContext(context) { onSuccess(user) } },
+            onFailure = { error ->
+                withContext(context) {
+                    if (error is MiotTimeoutException) onTimeout() else onFailure(error)
                 }
-                .execute()
-                .fold(
-                    onSuccess = { user -> withContext(context) { onSuccess(user) } },
-                    onFailure = { throw it },
-                )
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            withContext(context) {
-                if (e is SocketTimeoutException || e is TimeoutException) {
-                    onTimeout()
-                } else {
-                    onFailure(e)
-                }
-            }
-        }
-    }
-
-    // 为啥这里要在IO上下文执行？
-    override suspend fun generateLoginQrCode(): Result<LoginQrCode> = runCatchingSuspend {
-        val generateQrCode = buildLoginQrCodeUrl(System.currentTimeMillis())
-        get<String>(generateQrCode)
-            .getOrThrow()
-            .removePrefix()
-            .to<LoginQrCode>()
-            .getOrThrow()
-    }
-
-    override suspend fun refreshServiceToken(miotUser: MiotUser): Result<MiotUser> = runCatchingSuspend {
-        cookieJar.clear()
-        val cookieHeader = with(miotUser) {
-            listOf(
-                "deviceId=$deviceId",
-                "userId=$userId",
-                "cUserId=$cUserId",
-                "passToken=$passToken",
-            ).joinToString("; ")
-        }
-        val data = getLocation(mapOf("Cookie" to cookieHeader)).getOrThrow()
-        val location = data.location
-        val serviceToken = getServiceToken(location).getOrThrow()
-        miotUser.copy(
-            ssecurity = data.ssecurity,
-            serviceToken = serviceToken,
+            },
         )
     }
 
+    override suspend fun generateLoginQrCode(): Result<LoginQrCode> =
+        sessionMutex.withLock {
+            runCatchingSuspend {
+                cookieJar.clear()
+                val generateQrCode = buildLoginQrCodeUrl(System.currentTimeMillis())
+                get<String>(generateQrCode)
+                    .getOrThrow()
+                    .removePrefix()
+                    .to<LoginQrCode>()
+                    .getOrThrow()
+            }
+        }
+
+    override suspend fun refreshServiceToken(miotUser: MiotUser): Result<MiotUser> =
+        sessionMutex.withLock {
+            runCatchingSuspend {
+                cookieJar.clear()
+                val cookieHeader = with(miotUser) {
+                    listOf(
+                        "deviceId=$deviceId",
+                        "userId=$userId",
+                        "cUserId=$cUserId",
+                        "passToken=$passToken",
+                    ).joinToString("; ")
+                }
+                val data = getLocation(mapOf("Cookie" to cookieHeader)).getOrThrow()
+                val serviceToken = getServiceToken(data.location).getOrThrow()
+                miotUser.copy(
+                    ssecurity = data.ssecurity,
+                    serviceToken = serviceToken,
+                )
+            }
+        }
+
+    override suspend fun clearSession() = sessionMutex.withLock { cookieJar.clear() }
+
+    private suspend fun executeQrLogin(loginUrl: String): Result<MiotUser> =
+        runCatchingSuspend {
+            cookieJar.clear()
+            try {
+                get<String>(loginUrl)
+                    .getOrThrow()
+                    .removePrefix()
+                    .to<Login>()
+                    .getOrThrow()
+                    .also {
+                        val (location, securityToken) = getServiceData().getOrThrow()
+                        it.location = location
+                        it.ssecurity = securityToken
+                    }
+                    .execute()
+                    .getOrThrow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                throw e.asQrLoginException()
+            }
+        }
+
     private suspend fun Login.execute(): Result<MiotUser> = runCatchingSuspend {
-        if (code != 0) throw MiotBusinessException.loginFailed(code)
+        if (code != 0) throw MiotBusinessException.loginFailed(code, desc)
         val serviceToken = getServiceToken(location).getOrThrow()
         MiotUser(
             userId.toString(),
@@ -174,7 +182,7 @@ class MiotLoginProviderImpl(
     private suspend fun getServiceToken(location: String): Result<String> = runCatchingSuspend {
         val response = get<Response>(location).getOrElse { e ->
             when (e) {
-                is TimeoutException -> throw MiotTimeoutException("Login", e)
+                is SocketTimeoutException, is TimeoutException -> throw MiotTimeoutException("Login", e)
                 is IOException -> throw MiotConnectionException("Login", e)
                 else -> throw MiotHttpException("Login", e)
             }
@@ -195,11 +203,15 @@ class MiotLoginProviderImpl(
     }
 
     private suspend fun getServiceData(): Result<ServiceData> = runCatchingSuspend {
-        get<String>(SERVICE_LOGIN_URL)
+        val data = get<String>(SERVICE_LOGIN_URL)
             .getOrThrow()
             .removePrefix()
             .to<ServiceData>()
             .getOrThrow()
+        if (data.location.isBlank() || data.securityToken.isBlank()) {
+            throw MiotAuthException.tokenMissing()
+        }
+        data
     }
 
     private suspend inline fun <reified T> get(
@@ -207,6 +219,14 @@ class MiotLoginProviderImpl(
         body: RequestBody? = null,
         headers: Map<String, String> = emptyMap(),
     ): Result<T> = miotLoginClient.get<T>(url, body, headers, ioDispatcher)
+
+    private fun Throwable.asQrLoginException(): Throwable = when {
+        this is MiotNetworkException -> this
+        this is SocketTimeoutException || this is TimeoutException ->
+            MiotTimeoutException("QR login", this)
+        this is IOException -> MiotConnectionException("QR login", this)
+        else -> this
+    }
 
     class SimpleCookieJar : CookieJar {
         private val storage = mutableListOf<Cookie>()

@@ -17,9 +17,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.MissingFieldException
 import miwu.miot.exception.MiotAuthException
+import miwu.miot.exception.MiotBusinessException
 import miwu.miot.model.MiotUser
 import miwu.miot.provider.MiotLoginProvider
 import org.koin.core.annotation.Named
@@ -35,6 +38,11 @@ class AccountRepositoryImpl(
     @AppScope applicationScope: CoroutineScope,
 ) : AccountRepository {
     private val logger = Logger()
+    private val stateMutex = Mutex()
+
+    /** Invalidates in-flight token checks when the account changes or is cleared. */
+    @Volatile
+    private var authGeneration = 0L
 
     @Volatile
     override var currentUser: MiotUser? = null
@@ -57,21 +65,31 @@ class AccountRepositoryImpl(
             .launchIn(applicationScope)
     }
 
-    override suspend fun saveUser(user: MiotUser): MiotUser {
-        val storedUser = user.copy(deviceId = deviceIdProvider.id)
-        dataStore.updateData { storedUser }
-        currentUser = storedUser
-        mutableLoginState.emit(LoginState.Success)
-        return storedUser
+    override suspend fun saveUser(user: MiotUser): MiotUser = stateMutex.withLock {
+        authGeneration += 1
+        saveUserLocked(user)
     }
 
-    override suspend fun logout() {
-        dataStore.updateData { MiotUserSerializer.defaultValue }
+    override suspend fun logout() = stateMutex.withLock {
+        authGeneration += 1
+        loginProvider.clearSession()
+        clientFactory.close()
+        currentUser = null
+        try {
+            dataStore.updateData { MiotUserSerializer.defaultValue }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            logger.error("clear user storage failure, {}", error.stackTraceToString())
+        }
+        mutableLoginState.emit(LoginState.LoggedOut)
     }
 
     private suspend fun validateStoredUser(storedUser: MiotUser) {
+        val generation = authGeneration
         mutableLoginState.emit(LoginState.Loading)
         val user = storedUser.copy(deviceId = deviceIdProvider.id)
+        if (generation != authGeneration) return
         if (!user.hasCredentials()) {
             currentUser = null
             mutableLoginState.emit(LoginState.LoggedOut)
@@ -79,31 +97,48 @@ class AccountRepositoryImpl(
         }
 
         currentUser = user
-        val tokenValid = clientFactory.createUserClient(user).use { client ->
+        val tokenCheck = clientFactory.createUserClient(user).use { client ->
             client.getIsServiceTokenValid()
                 .throwIfCancelled()
-                .getOrNull()
-                ?: false
         }
-        if (tokenValid) {
-            mutableLoginState.emit(LoginState.Success)
-        } else {
-            refreshToken(user)
-        }
+        if (generation != authGeneration) return
+        tokenCheck.fold(
+            onSuccess = { mutableLoginState.emit(LoginState.Success) },
+            onFailure = { error ->
+                if (error is MiotBusinessException) {
+                    refreshToken(user, generation)
+                } else {
+                    mutableLoginState.emit(error.toLoginState())
+                }
+            },
+        )
     }
 
-    private suspend fun refreshToken(user: MiotUser) {
+    private suspend fun refreshToken(user: MiotUser, generation: Long) {
         loginProvider.refreshServiceToken(user)
-            .onSuccess { refreshedUser -> saveUser(refreshedUser) }
+            .onSuccess { refreshedUser ->
+                stateMutex.withLock {
+                    if (generation == authGeneration) saveUserLocked(refreshedUser)
+                }
+            }
             .onFailure { error ->
                 if (error is CancellationException) throw error
+                if (generation != authGeneration) return@onFailure
                 logger.error("refresh user token failure, {}", error.stackTraceToString())
                 mutableLoginState.emit(error.toLoginState())
             }
     }
 
+    private suspend fun saveUserLocked(user: MiotUser): MiotUser {
+        val storedUser = user.copy(deviceId = deviceIdProvider.id)
+        dataStore.updateData { storedUser }
+        currentUser = storedUser
+        mutableLoginState.emit(LoginState.Success)
+        return storedUser
+    }
+
     private fun Throwable.toLoginState(): LoginState =
-        if (this is MiotAuthException || this is MissingFieldException) {
+        if (this is MiotAuthException || this is MiotBusinessException || this is MissingFieldException) {
             LoginState.Failure(message ?: "unknown", this)
         } else {
             LoginState.NetworkError(message ?: "unknown")

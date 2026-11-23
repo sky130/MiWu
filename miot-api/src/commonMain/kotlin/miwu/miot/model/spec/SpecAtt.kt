@@ -6,6 +6,9 @@ import kotlinx.serialization.Transient
 import miwu.miot.model.JsonAnySerializer
 import miwu.support.urn.Urn
 import kotlin.collections.iterator
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.round
 
 typealias SpecService = SpecAtt.Service
 typealias SpecAction = SpecAtt.Action
@@ -57,6 +60,15 @@ data class SpecAtt(
         val name: String by lazy { Urn.parseFrom(type).name }
 
         /**
+         * Parsed view of the literal `[min, max, step]` value-range.
+         *
+         * The raw list remains the serialized API shape for compatibility;
+         * callers that need range semantics should use this validated view.
+         */
+        val parsedValueRange: ValueRange?
+            get() = valueRange?.let(ValueRange::from)
+
+        /**
          * bool	    布尔值: true/false
          * uint8	无符号8位整型
          * uint16	无符号16位整型
@@ -70,9 +82,7 @@ data class SpecAtt(
          */
         fun getDefaultValue(): Any {
             valueList?.firstOrNull()?.value?.let { return it }
-            val rangeMin = valueRange
-                ?.takeIf { it.size >= 3 && it.all { item -> item is Number } }
-                ?.firstOrNull() as? Number
+            val rangeMin = parsedValueRange?.min
             return when (format) {
                 "bool" -> false
                 "string" -> ""
@@ -83,8 +93,102 @@ data class SpecAtt(
             }
         }
 
+        /**
+         * Formats a value and aligns it to the MIoT value-range step, following
+         * the normalization used by Xiaomi Home before a property write/read.
+         */
+        fun normalizeValue(value: Any): Any = when (format) {
+            "bool" -> value.toMiotBoolean()
+            "uint8", "uint16", "int8", "int16", "int32" ->
+                value.toMiotNumber()?.let { normalizeInteger(it).toInt() } ?: value
+            "uint32", "uint64", "int64" ->
+                value.toMiotNumber()?.let { normalizeInteger(it).toLong() } ?: value
+            "float" -> value.toMiotNumber()?.let { normalizeFloat(it, value) } ?: value
+            else -> value
+        }
+
+        private fun normalizeInteger(value: Double): Double {
+            val range = parsedValueRange
+            val normalized = range?.let { rangeValue ->
+                val min = rangeValue.min.toDouble()
+                val step = rangeValue.step.toDouble()
+                if (min.isFinite() && step.isFinite() && step != 0.0) {
+                    round((value - min) / step) * step + min
+                } else {
+                    value
+                }
+            } ?: value
+            return normalized
+        }
+
+        private fun normalizeFloat(value: Double, original: Any): Any {
+            val step = parsedValueRange?.step
+                ?: return if (original is Float) value.toFloat() else value
+            val precision = step.decimalPlaces()
+            val factor = 10.0.pow(precision.toDouble())
+            val normalized = if (factor.isFinite() && factor > 0.0) {
+                round(value * factor) / factor
+            } else {
+                value
+            }
+            return if (original is Float) normalized.toFloat() else normalized
+        }
+
+        private fun Any.toMiotNumber(): Double? = when (this) {
+            is Number -> toDouble()
+            is String -> toDoubleOrNull()
+            else -> null
+        }
+
+        private fun Any.toMiotBoolean(): Boolean = when (this) {
+            true, 1, "True", "true", "1" -> true
+            else -> false
+        }
+
+        private fun Number.decimalPlaces(): Int {
+            val value = toDouble()
+            if (!value.isFinite() || value == 0.0) return 0
+            var scaled = abs(value)
+            var places = 0
+            while (places < MAX_DECIMAL_PLACES &&
+                abs(scaled - round(scaled)) > DECIMAL_TOLERANCE
+            ) {
+                scaled *= 10.0
+                places++
+            }
+            return places
+        }
+
+        private companion object {
+            const val MAX_DECIMAL_PLACES = 10
+            const val DECIMAL_TOLERANCE = 1e-9
+        }
+
         fun firstValueOrNull(predicate: (String) -> Boolean): Value? {
             return valueList?.firstOrNull { predicate(it.description) }
+        }
+
+        /** A validated MIoT literal value-range. */
+        data class ValueRange(
+            val min: Number,
+            val max: Number,
+            val step: Number,
+        ) {
+            companion object {
+                /** Returns null for malformed or non-numeric range literals. */
+                fun from(raw: List<Any>): ValueRange? {
+                    if (raw.size != COMPONENT_COUNT) return null
+                    val min = raw[MIN_INDEX] as? Number ?: return null
+                    val max = raw[MAX_INDEX] as? Number ?: return null
+                    val step = raw[STEP_INDEX] as? Number ?: return null
+                    return ValueRange(min, max, step)
+                }
+
+                private const val COMPONENT_COUNT = 3
+                private const val MIN_INDEX = 0
+                private const val MAX_INDEX = 1
+                private const val STEP_INDEX = 2
+            }
         }
 
         @Serializable

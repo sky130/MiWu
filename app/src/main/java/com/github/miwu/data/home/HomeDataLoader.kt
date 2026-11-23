@@ -65,9 +65,9 @@ class HomeDataLoader(
 
         val scenes = client.getScenes(home)
             .throwIfCancelled()
-            .getOrNull()
-            ?.result
-            ?.scenes
+            .getOrThrow()
+            .result
+            .scenes
             ?.sortedBy(MiotScene::name)
             .orEmpty()
         sceneHomes.putAll(scenes.associateWith { home })
@@ -90,9 +90,9 @@ class HomeDataLoader(
     private suspend fun getRemoteDevices(client: MiotHomeClient, home: MiotHome): List<MiotDevice> =
         client.getDevices(home.id.toLong(), home.uid)
             .throwIfCancelled()
-            .getOrNull()
-            ?.result
-            ?.deviceInfo
+            .getOrThrow()
+            .result
+            .deviceInfo
             .orEmpty()
 
     private fun getMockDevices(): List<MiotDevice> =

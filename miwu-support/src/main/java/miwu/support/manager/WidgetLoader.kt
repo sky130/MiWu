@@ -179,7 +179,9 @@ class WidgetLoader(
             loadValueListWidgets(widgetClass, property, service, specAtt)
         } else {
             val widget = createAndConfigPropertyWidget(widgetClass, property, service, specAtt)
-            property.valueRange?.let { widget.field.setValueRange(it[0], it[1], it[2]) }
+            property.parsedValueRange?.let { range ->
+                widget.field.setValueRange(range.min, range.max, range.step)
+            }
             listOf(createHolder(widget))
         }
     }

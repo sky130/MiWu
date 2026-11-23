@@ -27,8 +27,10 @@ class FanLevelControllerWrapper(context: Context, widget: MiwuWidget<Int>) :
         }
 
     override fun initWrapper() {
-        val first = valueList.first().value
-        val last = valueList.last().value
+        val values = valueList.map { it.value }
+        if (values.isEmpty()) return
+        val first = values.first()
+        val last = values.last()
         max = maxOf(first, last)
         min = minOf(first, last)
         binding.num.text = "-"

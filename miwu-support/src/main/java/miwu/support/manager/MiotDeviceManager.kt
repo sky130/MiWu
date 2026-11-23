@@ -68,7 +68,7 @@ abstract class MiotDeviceManager {
          * @param dispatcher 用于更新 UI 数据的线程
          * @param callback 用于回调设备初始化状态
          *
-         * @return [MiotDeviceManager]
+         * @return [MiotDeviceManager], or null when the device has no spec type
          */
         fun build(
             miot: MiotDeviceClient?,
@@ -79,7 +79,7 @@ abstract class MiotDeviceManager {
             translateHelper: TranslateHelper,
             dispatcher: CoroutineDispatcher = Dispatchers.Default,
             callback: Callback? = null,
-        ): MiotDeviceManager {
+        ): MiotDeviceManager? {
             return build(
                 miot, specAttrProvider, device, icons, cache, translateHelper,
                 dispatcher, Dispatchers.Default, callback
@@ -96,8 +96,8 @@ abstract class MiotDeviceManager {
             uiDispatcher: CoroutineDispatcher,
             workDispatcher: CoroutineDispatcher,
             callback: Callback? = null,
-        ): MiotDeviceManager {
-            val specType = device.specType ?: error("device specType is null")
+        ): MiotDeviceManager? {
+            val specType = device.specType ?: return null
             val isMockDevice = specType.startsWith(MOCK_PREFIX)
             val device =
                 if (isMockDevice) device.copy(specType = specType.substring(MOCK_PREFIX.length))

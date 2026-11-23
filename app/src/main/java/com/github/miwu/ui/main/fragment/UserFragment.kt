@@ -21,22 +21,7 @@ class UserFragment : ViewFragmentX<Binding>(Binding::inflate) {
     }
 
     fun logout() {
-//        if (exit == 0) {
-//            exit++
-//            return "再点击一次即可退出登录\n重进应用时即可登录".toast()
-//        }
-//        AppPreferences.apply {
-//            userId = ""
-//            securityToken = ""
-//            homeId = 0
-//            homeUid = 0
-//            serviceToken = ""
-//        }
-//        requireActivity().finish()
-//        Handler(Looper.getMainLooper()).postDelayed({exitProcess(0)},500)
+        viewModel.logout()
     }
 
-    fun startSmartActivity() {
-//        requireContext().start<SmartActivity>()
-    }
 }

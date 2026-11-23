@@ -22,10 +22,7 @@ class CrashViewModel(
     fun load() {
         viewModelScope.launch {
             mutableCrashText.value = crashLogRepository.readLatest()
+            settingsRepository.hasPendingCrash = false
         }
-    }
-
-    fun acknowledgeCrash() {
-        settingsRepository.hasPendingCrash = false
     }
 }

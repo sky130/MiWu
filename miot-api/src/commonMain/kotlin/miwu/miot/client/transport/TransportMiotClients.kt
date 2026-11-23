@@ -11,6 +11,7 @@ import miwu.miot.att.set.value
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.client.MiotHomeClient
 import miwu.miot.client.MiotUserClient
+import miwu.miot.exception.MiotBusinessException
 import miwu.miot.exception.MiotClientException
 import miwu.miot.exception.MiotDeviceException
 import miwu.miot.model.MiotResponse
@@ -53,11 +54,11 @@ abstract class TransportMiotHomeClient : MiotHomeClient {
     ) = runCatchingSuspend {
         requestHomes(GetHome(appVer, fetchShare, fetchShareDev, false, limit))
             .requireSuccess("Get homes")
-    }.recoverCatching { throw MiotClientException.getHomesFailed(it) }
+    }.recoverWithClientError(MiotClientException::getHomesFailed)
 
     override suspend fun getDevices(home: MiotHome, limit: Int) = runCatchingSuspend {
         requestDevices(home.toGetDevices(limit)).requireSuccess("Get devices")
-    }.recoverCatching { throw MiotClientException.getDevicesFailed(it) }
+    }.recoverWithClientError(MiotClientException::getDevicesFailed)
 
     override suspend fun getScenes(home: MiotHome) =
         getScenes(home.id.toLong(), home.uid)
@@ -65,13 +66,13 @@ abstract class TransportMiotHomeClient : MiotHomeClient {
     override suspend fun getScenes(homeId: Long, ownerUid: Long) = runCatchingSuspend {
         requestScenes(GetScene(homeId = homeId.toString(), ownerUid = ownerUid.toString()))
             .requireSuccess("Get scenes")
-    }.recoverCatching { throw MiotClientException.getScenesFailed(it) }
+    }.recoverWithClientError(MiotClientException::getScenesFailed)
 
     override suspend fun getDevices(homeId: Long, ownerUid: Long, limit: Int) =
         runCatchingSuspend {
             requestDevices(GetDevices(homeId = homeId, ownerUid = ownerUid, limit = limit))
                 .requireSuccess("Get devices")
-        }.recoverCatching { throw MiotClientException.getDevicesFailed(it) }
+        }.recoverWithClientError(MiotClientException::getDevicesFailed)
 
     override suspend fun runScene(home: MiotHome, scene: MiotScene) =
         runScene(home.id.toLong(), home.uid, scene)
@@ -106,10 +107,13 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
         val params = Array(att.size) { index ->
             att[index].run { GetParams.Att(device.did, siid, piid) }
         }
-        requestGetProperties(GetParams(params)).requirePropertySuccess("Get device properties")
-    }.recoverCatching {
-        val specType = device.specType ?: throw it
-        throw MiotClientException.getSpecAttFailed(specType, it)
+        // A batch read can contain both successful and failed properties. Keep the
+        // successful values so the caller can update the widgets that are still
+        // readable instead of discarding the whole response.
+        requestGetProperties(GetParams(params)).requireSuccess("Get device properties")
+    }.recoverWithClientError { error ->
+        val specType = device.specType ?: throw error
+        MiotClientException.getSpecAttFailed(specType, error)
     }
 
     override suspend fun set(device: MiotDevice, att: Array<out SetAtt>) = runCatchingSuspend {
@@ -118,9 +122,10 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
         }
         requestSetProperties(SetParams(params)).requirePropertySuccess("Set device properties")
         Unit
-    }.recoverCatching {
-        val specType = device.specType ?: throw MiotDeviceException.specNotFound(device.model)
-        throw MiotClientException.getSpecAttFailed(specType, it)
+    }.recoverWithClientError { error ->
+        val specType = device.specType
+            ?: throw MiotDeviceException.specNotFound(device.model)
+        MiotClientException.getSpecAttFailed(specType, error)
     }
 
     override suspend fun action(
@@ -134,7 +139,14 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
                 .apply { `in`.addAll(input) }
                 .body()
         ).actionOutputOrUnit("Execute device action")
-    }.recoverCatching {
-        throw MiotClientException.actionFailed(device.did, siid, aiid, *input, it)
+    }.recoverWithClientError { error ->
+        MiotClientException.actionFailed(device.did, siid, aiid, *input, error)
     }
+}
+
+private inline fun <T> Result<T>.recoverWithClientError(
+    crossinline wrap: (Throwable) -> MiotClientException,
+): Result<T> = recoverCatching { error ->
+    if (error is MiotBusinessException) throw error
+    throw wrap(error)
 }

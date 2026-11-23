@@ -26,7 +26,7 @@
 
             <LinearLayout
                 style="@style/FragmentEmptyPage"
-                app:state="@{viewModel.deviceState}">
+                app:state="@{viewModel.roomState}">
 
                 <ImageView style="@style/FragmentEmptyPage.Icon" />
 
@@ -46,7 +46,7 @@
                 app:itemLayout="@{@layout/item_miot_room}"
                 app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
                 app:reverse="@{true}"
-                app:state="@{viewModel.deviceState}"
+                app:state="@{viewModel.roomState}"
                 app:viewModel="@{viewModel}">
 
                 <requestFocus />

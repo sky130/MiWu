@@ -7,11 +7,14 @@ import com.github.miwu.utils.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import miwu.miot.exception.MiotNetworkException
+import miwu.miot.exception.MiotTimeoutException
 import miwu.miot.model.MiotUser
 import org.koin.core.annotation.KoinViewModel
 import java.net.SocketTimeoutException
@@ -61,6 +64,7 @@ class LoginViewModel(
     fun requestQRCodeLogin() {
         loginJob?.cancel()
         loginJob = viewModelScope.launch {
+            var retryCount = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
                 try {
@@ -73,7 +77,12 @@ class LoginViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    if (e is SocketTimeoutException || e is TimeoutException) continue
+                    if (e.isRetryableQrLogin()) {
+                        val backoff = (250L shl retryCount.coerceAtMost(4)).coerceAtMost(4_000L)
+                        retryCount++
+                        delay(backoff)
+                        continue
+                    }
                     loginFailure(e)
                     return@launch
                 }
@@ -104,6 +113,14 @@ class LoginViewModel(
     private fun event(event: Event) {
         mutableEvent.value = event
     }
+
+    private fun Throwable.isRetryableQrLogin(): Boolean =
+        generateSequence(this) { it.cause }.any {
+            it is MiotNetworkException ||
+                it is MiotTimeoutException ||
+                it is SocketTimeoutException ||
+                it is TimeoutException
+        }
 
     data class LoginUiState(
         val isLoading: Boolean = false,

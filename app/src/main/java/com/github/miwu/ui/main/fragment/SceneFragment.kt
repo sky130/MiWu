@@ -1,6 +1,8 @@
 package com.github.miwu.ui.main.fragment
 
+import com.github.miwu.R
 import com.github.miwu.ui.main.MainViewModel
+import kndroidx.extension.toast
 import kndroidx.fragment.ViewFragmentX
 import miwu.miot.model.miot.MiotScene
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -15,8 +17,8 @@ class SceneFragment : ViewFragmentX<Binding>(Binding::inflate) {
     }
 
     fun onItemLongClick(item: Any?): Boolean {
-        val scene = item as? MiotScene ?: return false
-        // TODO("暂未实现")
+        if (item !is MiotScene) return false
+        R.string.scene_edit_in_phone.toast()
         return true
     }
 

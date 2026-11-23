@@ -25,6 +25,23 @@ class MiotResponseValidationTest {
     }
 
     @Test
+    fun successfulBatchReadRetainsEntriesWithIndividualErrors() {
+        val response = MiotResponse(
+            code = 0,
+            result = arrayListOf(
+                Property("did", "", 2, 1, value = true, code = 0, exeTime = 0),
+                Property("did", "", 2, 2, code = -704042011, exeTime = 0),
+            ),
+        )
+
+        val result = response.requireSuccess("get").result
+
+        assertEquals(2, result.size)
+        assertEquals(true, result[0].value)
+        assertEquals(-704042011, result[1].code)
+    }
+
+    @Test
     fun actionReturnsOutputsOrUnit() {
         val actions: ActionList = arrayListOf(Action("did", "", 2, 1, arrayListOf(42), 0, 0))
         assertEquals(

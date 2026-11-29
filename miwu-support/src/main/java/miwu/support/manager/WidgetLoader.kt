@@ -14,10 +14,12 @@ import miwu.support.MiwuWidget
 import miwu.support.generated.widget.ActionRegistry
 import miwu.support.generated.widget.PropertyRegistry
 import miwu.support.layout.MiwuWidgetLayout
+import miwu.support.layout.MiwuWidgetLayout.Region
 import miwu.support.urn.Urn
 import miwu.miot.model.spec.SpecAtt
 import miwu.miot.model.miot.MiotDevice
 import miwu.support.translate.TranslateHelper
+import java.util.logging.Logger
 import kotlin.reflect.KClass
 
 /**
@@ -44,6 +46,7 @@ class WidgetLoader(
 ) {
 
     private val deviceType = Urn.parseFrom(device.specType!!).name
+    private val logger = Logger.getLogger(WidgetLoader::class.java.name)
 
     /**
      * widget 持有者，用于绑定和回收 widget
@@ -323,44 +326,12 @@ class WidgetLoader(
         if (isMultiAttribute) field.miotSpecAtt = specAtt
     }
 
-    /**
-     * 创建 widget 持有者并注册到布局
-     *
-     * 执行以下操作：
-     * 1. 设置 widget 的 icons 和 translateHelper
-     * 2. 根据注解将 widget 添加到 layout 的对应区域
-     * 3. 创建 WidgetHolder 并绑定
-     *
-     * @param widget widget 实例
-     * @return 绑定后的 widget 持有者
-     */
     private fun createHolder(widget: MiwuWidget<*>): WidgetHolder {
         widget.field.icons = icons
         widget.translateHelper = translateHelper
-        addToLayout(widget)
+        layout.add(widget.javaClass.getRegion(), widget)
 
         return WidgetHolder(widget).also { it.bind() }
-    }
-
-    /**
-     * 根据注解将 widget 添加到 layout 的对应区域
-     *
-     * 支持的区域：Header, HeaderPanel, ControlPanel, Body, FooterPanel, Footer。
-     * 未匹配到任何注解的 widget 添加到 unknown 区域。
-     *
-     * @param widget widget 实例
-     */
-    private fun addToLayout(widget: MiwuWidget<*>) {
-        val widgetClass = widget.javaClass
-        when (widgetClass.getPosition()) {
-            is Header -> layout.header.add(widget)
-            is HeaderPanel -> layout.headerPanel.add(widget)
-            is ControlPanel -> layout.controlPanel.add(widget)
-            is Body -> layout.body.add(widget)
-            is FooterPanel -> layout.footerPanel.add(widget)
-            is Footer -> layout.footer.add(widget)
-            else -> layout.unknown.add(widget)
-        }
     }
 
     /**
@@ -415,13 +386,21 @@ class WidgetLoader(
         return valueList?.pointTo ?: ValueList::class
     }
 
-    /**
-     * 获取 widget class 的位置注解
-     *
-     * @return 位置注解实例（Body/ControlPanel/Footer/FooterPanel/Header/HeaderPanel），无则返回 null
-     */
-    private fun MiwuWidgetClass.getPosition(): Any? =
-        annotations.find { it is Body || it is ControlPanel || it is Footer || it is FooterPanel || it is Header || it is HeaderPanel }
+    private fun Class<out MiwuWidget<*>>.getRegion(): Region {
+        val regions = annotations.mapNotNull {
+            when (it) {
+                is Header -> Region.HEADER
+                is HeaderPanel -> Region.HEADER_PANEL
+                is ControlPanel -> Region.CONTROL_PANEL
+                is Body -> Region.BODY
+                is FooterPanel -> Region.FOOTER_PANEL
+                is Footer -> Region.FOOTER
+                else -> null
+            }
+        }
+        if (regions.size > 1) logger.warning("$name 声明了多个页面区域，归入未分类区域")
+        return regions.singleOrNull() ?: Region.UNKNOWN
+    }
 
     /**
      * 通过反射创建 widget 实例
@@ -430,4 +409,5 @@ class WidgetLoader(
      */
     private fun MiwuWidgetClass.createWidgetInstance(): MiwuWidget<*> =
         getDeclaredConstructor().newInstance()
+
 }

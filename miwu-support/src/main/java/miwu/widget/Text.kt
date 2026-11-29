@@ -15,5 +15,6 @@ import miwu.support.MiwuWidget
 @Bind<Property>("power-consumption", "power-consumption")
 @Bind<Property>("power-consumption", "electric-current")
 @Bind<Property>("power-consumption", "voltage")
-@Bind<Property>("power-consumption", "voltage")
-class Text : MiwuWidget<String>()
+class Text : MiwuWidget<String>() {
+    override fun onBoundValue(value: Any) = publishValue(value.toString())
+}

@@ -1,16 +1,21 @@
 package miwu.processor.widget
 
+import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
 import miwu.annotation.Widget
+import miwu.annotation.LayoutBindingKind
+import miwu.annotation.LayoutChild
+import miwu.annotation.ValueList
 import miwu.processor.MiwuProcessor
 import kotlin.reflect.KClass
 
@@ -23,8 +28,103 @@ internal class WidgetProcessor(
     override fun onProcess(resolver: Resolver): List<KSAnnotated> {
         val widgetMappings = collectWidgetMappings(resolver)
         generateRegistries(widgetMappings)
+        generateLayoutRegistry(resolver)
         return emptyList()
     }
+
+    private fun generateLayoutRegistry(resolver: Resolver) {
+        val widgets = resolver.getSymbolsWithAnnotation(Widget::class.qualifiedName!!)
+            .filterIsInstance<KSClassDeclaration>()
+            .filter { it.hasSupertype(MIWU_LAYOUT) }
+            .sortedBy { it.qualifiedName?.asString() }
+            .toList()
+        val layoutNames = widgets.mapTo(mutableSetOf()) { it.qualifiedName?.asString() }
+        resolver.getSymbolsWithAnnotation(LayoutChild::class.qualifiedName!!)
+            .filterIsInstance<KSClassDeclaration>()
+            .filter { it.qualifiedName?.asString() !in layoutNames }
+            .forEach { logger.error("@LayoutChild 只能用于标记了 @Widget 的 MiwuLayout", it) }
+        if (widgets.isEmpty()) return
+
+        val bindings = CodeBlock.builder().add("mapOf(\n").indent()
+        for (layout in widgets) {
+            val annotations = layout.annotations.toList()
+            val children = annotations.filter { it.isAnnotation(LayoutChild::class) }
+            val anchor = annotations.asSequence().extractBindings(ANNOTATION_BIND).singleOrNull()
+            if (anchor == null || anchor.type == BindingType.UNKNOWN ||
+                anchor.service.isBlank() || anchor.item.isBlank() ||
+                anchor.service == "*" || anchor.item == "*"
+            ) {
+                logger.error("MiwuLayout 必须声明一个明确的 Property 或 Action 主绑定", layout)
+                continue
+            }
+            if (annotations.any { it.isAnnotation(ValueList::class) }) {
+                logger.error("MiwuLayout 只创建一个实例，不能声明 @ValueList", layout)
+                continue
+            }
+            if (children.isEmpty()) continue
+
+            bindings.add("%T::class to listOf(\n", layout.toClassName()).indent()
+            val names = mutableSetOf<String>()
+            for (child in children) {
+                val name = child.getArgumentValue("name") as? String
+                val service = child.getArgumentValue("service") as? String
+                val item = child.getArgumentValue("item") as? String
+                val widget = (child.getArgumentValue("widget") as? KSType)?.declaration as? KSClassDeclaration
+                val kind = when (val value = child.getArgumentValue("kind")) {
+                    is KSType -> value.declaration.simpleName.asString()
+                    is KSClassDeclaration -> value.simpleName.asString()
+                    else -> null
+                }
+                if (name.isNullOrBlank() || service.isNullOrBlank() || item.isNullOrBlank() ||
+                    service == "*" || item == "*" || LayoutBindingKind.entries.none { it.name == kind }
+                ) {
+                    logger.error("子组件必须声明名称和明确的 Property 或 Action 绑定", child)
+                    continue
+                }
+                if (!names.add(name)) {
+                    logger.error("子组件名称重复：$name", child)
+                    continue
+                }
+                if (widget == null || !widget.hasSupertype(MiwuWidget) || widget.hasSupertype(MIWU_LAYOUT) ||
+                    widget.qualifiedName?.asString() == MiwuWidget.canonicalName ||
+                    widget.qualifiedName?.asString() == MIWU_LAYOUT.canonicalName ||
+                    widget.annotations.none { it.isAnnotation(Widget::class) } ||
+                    widget.annotations.any { it.isAnnotation(ValueList::class) }
+                ) {
+                    logger.error("子组件必须是单实例的普通 @Widget（不能使用 MiwuLayout 或 @ValueList）", child)
+                    continue
+                }
+                bindings.add(
+                    "%T(%S, %S, %S, %T.%L, ::%T),\n",
+                    CHILD_BINDING, name, service, item, LayoutBindingKind::class, kind, widget.toClassName()
+                )
+            }
+            bindings.unindent().add("),\n")
+        }
+        bindings.unindent().add(")")
+
+        val parent = KClass::class.asTypeName().parameterizedBy(
+            WildcardTypeName.producerOf(MIWU_LAYOUT.parameterizedBy(STAR))
+        )
+        val type = Map::class.asClassName().parameterizedBy(
+            parent, List::class.asClassName().parameterizedBy(CHILD_BINDING)
+        )
+        FileSpec.builder(PACKAGE_NAME, "LayoutRegistry")
+            .addType(
+                TypeSpec.objectBuilder("LayoutRegistry")
+                    .addModifiers(KModifier.INTERNAL)
+                    .addProperty(PropertySpec.builder("children", type).initializer(bindings.build()).build())
+                    .build()
+            )
+            .build()
+            .writeTo(codeGenerator = codeGenerator, aggregating = true)
+    }
+
+    private fun KSClassDeclaration.hasSupertype(type: ClassName) =
+        getAllSuperTypes().any { it.declaration.qualifiedName?.asString() == type.canonicalName }
+
+    private fun KSAnnotation.isAnnotation(type: KClass<*>) =
+        annotationType.resolve().declaration.qualifiedName?.asString() == type.qualifiedName
 
     private fun collectWidgetMappings(resolver: Resolver): WidgetMappings {
         val propertyMappings = mutableMapOf<ServiceItem, ClassName>()
@@ -276,6 +376,8 @@ internal class WidgetProcessor(
     }
 
     companion object {
+        private val MIWU_LAYOUT = ClassName("miwu.support", "MiwuLayout")
+        private val CHILD_BINDING = ClassName("miwu.support.layout", "LayoutChildBinding")
         private val REGION_ANNOTATIONS = setOf(
             "miwu.annotation.widget.Header",
             "miwu.annotation.widget.HeaderPanel",

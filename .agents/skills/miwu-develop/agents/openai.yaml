@@ -1,0 +1,4 @@
+interface:
+  display_name: "MiWu 项目开发"
+  short_description: "查询 MIoT 规格并在 MiWu 中接入设备、组件和布局"
+  default_prompt: "用 $miwu-develop 查询 MIoT 设备规格并分析需要新增的组件。"

@@ -219,7 +219,9 @@ abstract class BaseMiwuWidget<T>() : Widget {
      */
     fun getService(serviceName: String): SpecAtt.Service? {
         if (!field.isSpecAttInitialized) return null
-        return miotSpecAtt.services.find { it.name == serviceName }
+        val services = miotSpecAtt.services
+        return services.find { it.iid == siid && it.name == serviceName }
+            ?: services.find { it.name == serviceName }
     }
 
     /**
@@ -231,9 +233,7 @@ abstract class BaseMiwuWidget<T>() : Widget {
      * @see [miwu.spec.MiotSpec.Property]
      */
     fun getProperty(serviceName: String, propertyName: String): SpecProperty? {
-        if (!field.isSpecAttInitialized) return null
-        val service = miotSpecAtt.services.find { it.name == serviceName } ?: return null
-        return service.properties?.find { it.name == propertyName }
+        return getService(serviceName)?.properties?.find { it.name == propertyName }
     }
 
     /**
@@ -244,9 +244,7 @@ abstract class BaseMiwuWidget<T>() : Widget {
      * @see [miwu.spec.MiotSpec.Service]
      */
     fun getAction(serviceName: String, actionName: String): SpecAction? {
-        if (!field.isSpecAttInitialized) return null
-        val service = miotSpecAtt.services.find { it.name == serviceName } ?: return null
-        return service.actions?.find { it.name == actionName }
+        return getService(serviceName)?.actions?.find { it.name == actionName }
     }
 
     // 一个内部类，用于管理 Widget 的字段

@@ -8,17 +8,18 @@ import miwu.support.base.BaseMiwuWidget
 import miwu.support.manager.MiotDeviceManager
 import miwu.support.translate.TranslateHelper
 import miwu.support.unit.ValueUnit
+import java.util.concurrent.CopyOnWriteArraySet
 
 abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     lateinit var translateHelper: TranslateHelper
-    internal val piidList = mutableListOf<Pair<Int, Int>>()
+    private val properties = CopyOnWriteArraySet<Pair<Int, Int>>()
+    private val actions = CopyOnWriteArraySet<Pair<Int, Int>>()
 
-    internal val aiidList = mutableListOf<Pair<Int, Int>>()
-
+    @Volatile
     private var _miotDeviceManager: MiotDeviceManager? = null
     private val miotDeviceManager: MiotDeviceManager
         get() = _miotDeviceManager ?: error("MiotDeviceManager not initialized")
-    internal val observers = mutableListOf<WidgetObserver<T>>()
+    private val observers = CopyOnWriteArraySet<WidgetObserver<T>>()
 
     override val siid get() = field.siid
     override val piid get() = field.piid
@@ -102,18 +103,34 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
         miotDeviceManager.doAction(siid, aiid, *input)
     }
 
-    internal fun onValueChange(value: T) {
+    protected fun publishValue(value: T) {
         observers.forEach { it.onUpdateValue(value) }
     }
 
-    internal fun onValueChange(siid: Int, piid: Int, value: Any) {
-        observers.forEach { it.onUpdateValue(siid, piid, value) }
+    protected open fun onBoundValue(value: Any) = publishValue(value as T)
+
+    protected open fun onPropertyChanged(siid: Int, piid: Int, value: Any) = Unit
+
+    protected open fun onActionCompleted(siid: Int, aiid: Int, output: Any?) = Unit
+
+    internal open fun propertyKeys(): Set<Pair<Int, Int>> = buildSet {
+        addAll(properties)
+        if (allowRead && piid >= 0) add(siid to piid)
     }
 
-    internal fun onActionCallback(siid: Int, aiid: Int, input: Any?) {
-        observers.forEach { it.onActionCallback(siid, aiid, input) }
+    internal open fun dispatchProperty(siid: Int, piid: Int, value: Any) {
+        val primary = this.siid == siid && this.piid == piid
+        val registered = siid to piid in properties
+        if (primary || registered) onPropertyChanged(siid, piid, value)
+        if (primary && allowRead) onBoundValue(value)
+        if (registered) observers.forEach { it.onUpdateValue(siid, piid, value) }
     }
 
+    internal open fun dispatchAction(siid: Int, aiid: Int, output: Any?) {
+        if ((this.siid != siid || this.aiid != aiid) && siid to aiid !in actions) return
+        onActionCompleted(siid, aiid, output)
+        observers.forEach { it.onActionCallback(siid, aiid, output) }
+    }
     /**
      * 注册 Property，使得可以监听 Property 的变化
      *
@@ -121,7 +138,7 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
      * @param piid piid
      */
     fun registerProperty(siid: Int, piid: Int) {
-        piidList.add(siid to piid)
+        properties.add(siid to piid)
     }
 
     /**
@@ -131,7 +148,7 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
      * @param aiid aiid
      */
     fun registerAction(siid: Int, aiid: Int) {
-        aiidList.add(siid to aiid)
+        actions.add(siid to aiid)
     }
 
     /**
@@ -139,9 +156,11 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
      *
      * @param manager [MiotDeviceManager]
      */
-    fun bind(manager: MiotDeviceManager) {
+    open fun bind(manager: MiotDeviceManager) {
         _miotDeviceManager = manager
     }
+
+    internal open fun initialize() = init()
 
     /**
      * 添加 Observer
@@ -152,11 +171,17 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
         observers.add(observer)
     }
 
+    internal fun removeObserver(observer: WidgetObserver<T>) {
+        observers.remove(observer)
+    }
+
     /**
      * 回收该 Widget
      */
-    fun recycler() {
+    open fun recycler() {
         _miotDeviceManager = null
         observers.clear()
+        properties.clear()
+        actions.clear()
     }
 }

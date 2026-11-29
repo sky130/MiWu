@@ -31,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KClass
 
-typealias MiwuWidgetClass = Class<MiwuWidget<*>>
+typealias MiwuWidgetClass = Class<out MiwuWidget<*>>
 
 /**
  * Miot 设备管理器实现
@@ -193,7 +193,9 @@ class MiotDeviceManagerImpl internal constructor(
         getLanguageMap()?.let { att.convertLanguage(it) }
 
         val widgetLoader = WidgetLoader(device, this, supportWidget, layout, icons, translateHelper)
-        widgetHolders.addAll(widgetLoader.loadWidgets(att))
+        val holders = widgetLoader.loadWidgets(att)
+        widgetHolders.addAll(holders)
+        withContext(dispatcher) { holders.forEach { it.bind() } }
     }
 
     /**
@@ -240,18 +242,9 @@ class MiotDeviceManagerImpl internal constructor(
      */
     override fun doAction(siid: Int, aiid: Int, vararg input: Any) {
         scope.launch {
-            val action = siid to aiid
             val result = miot.action(device, siid, aiid, *input).getOrNull() ?: return@launch
             withContext(dispatcher) {
-                for (holder in widgetHolders) {
-                    with(holder.widget) {
-                        if (this.siid to this.aiid == action ||
-                            isMultiAttribute && siid to aiid in aiidList
-                        ) {
-                            onActionCallback(siid, aiid, result)
-                        }
-                    }
-                }
+                widgetHolders.forEach { it.widget.dispatchAction(siid, aiid, result) }
             }
         }
     }
@@ -285,12 +278,7 @@ class MiotDeviceManagerImpl internal constructor(
      */
     private suspend fun forEach() = withContext(workDispatcher) {
         val attList = mutableSetOf<GetAtt>()
-        for (holder in widgetHolders) {
-            val widget = holder.widget
-            if (widget.isMultiAttribute) attList.addAll(widget.piidList)
-            if (!widget.allowRead || widget.piid == -1) continue
-            attList.add(widget.siid to widget.piid)
-        }
+        widgetHolders.forEach { attList.addAll(it.widget.propertyKeys()) }
         if (attList.isEmpty()) return@withContext
         miot.get(device, attList.toTypedArray()).onSuccess {
             update(it.result)
@@ -316,75 +304,17 @@ class MiotDeviceManagerImpl internal constructor(
             }
         }
 
-        for (holder in widgetHolders) {
-            val widget = holder.widget
-            for (att in list) {
-                if (att.code != 0) continue
-                val value = att.value
-                    ?.let { propertiesById[att.siid to att.piid]?.normalizeValue(it) ?: it }
-                    ?: continue
-                val attKey = att.siid to att.piid
-                latestValues[attKey] = value
-
-                // 跳过脏属性, 本地值优先于可能过时的云端值
-                if (dirtyProperties.containsKey(attKey)) continue
-
-                if (attKey == widget.siid to widget.piid) {
-                    widget.updateValue(value)
-                }
-                if (attKey in widget.piidList) {
-                    widget.updateValue(att.siid, att.piid, value)
-                }
-            }
+        for (att in list) {
+            if (att.code != 0) continue
+            val key = att.siid to att.piid
+            if (dirtyProperties.containsKey(key)) continue
+            val value = att.value?.let { propertiesById[key]?.normalizeValue(it) ?: it } ?: continue
+            latestValues[key] = value
+            widgetHolders.forEach { it.widget.dispatchProperty(att.siid, att.piid, value) }
         }
     }
 
     private suspend fun notifyValue(siid: Int, piid: Int, value: Any) = withContext(dispatcher) {
-        for (holder in widgetHolders) {
-            val widget = holder.widget
-            if (widget.allowRead && widget.siid == siid && widget.piid == piid) {
-                widget.updateValue(value)
-            }
-            if (widget.isMultiAttribute) widget.updateValue(siid, piid, value)
-        }
-    }
-
-
-    /**
-     * 用于更新 MiwuWidget 的属性值
-     *
-     * MiwuWidget 会绑定一个 Property, 默认情况下通过该方法更新对应的属性值,
-     * 如果需要绑定多个 Property, 请使用 [updateValue(siid: Int, piid: Int, value: Any?)] 方法
-     *
-     * @param value 属性值
-     */
-    @Suppress("UNCHECKED_CAST")
-    private fun <T> MiwuWidget<T>.updateValue(value: Any?) {
-        runCatching {
-            val t = value as T
-            onValueChange(t)
-        }.recoverCatching {
-            val t = value.toString() as T
-            onValueChange(t)
-        }
-    }
-
-    /**
-     * 用于更新 MiwuWidget 的属性值
-     *
-     * 可以指定 siid 和 piid 来更新对应 Property 的属性
-     *
-     * @param siid siid
-     * @param piid piid
-     * @param value 属性值
-     */
-    private fun MiwuWidget<*>.updateValue(siid: Int, piid: Int, value: Any?) {
-        if (siid to piid !in piidList) return
-        value ?: return
-        runCatching {
-            onValueChange(siid, piid, value)
-        }.recoverCatching {
-            onValueChange(siid, piid, value.toString() as Any)
-        }
+        widgetHolders.forEach { it.widget.dispatchProperty(siid, piid, value) }
     }
 }

@@ -58,6 +58,7 @@ android {
         dataBinding = true
         viewBinding = true
     }
+    sourceSets.getByName("androidTest").assets.srcDir("schemas")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21

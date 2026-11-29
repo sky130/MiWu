@@ -103,4 +103,6 @@
     <string name="current_room_no_devices">当前房间无设备</string>
     <string name="room">房间</string>
     <string name="current_not_support">当前设备暂未适配</string>
+    <string name="device_load_failed">设备加载失败</string>
+    <string name="retry">重试</string>
 </resources>

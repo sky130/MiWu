@@ -32,7 +32,7 @@ dependencies {
     implementation(project(":miot-api"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.squareup.okio)
-    implementation(libs.kotlinx.coroutines.core)
+    api(libs.kotlinx.coroutines.core)
 }
 
 miwuPublishing {

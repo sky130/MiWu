@@ -20,6 +20,10 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     private val miotDeviceManager: MiotDeviceManager
         get() = _miotDeviceManager ?: error("MiotDeviceManager not initialized")
     private val observers = CopyOnWriteArraySet<WidgetObserver<T>>()
+    @Volatile
+    private var currentValue: PublishedValue<T>? = null
+
+    private class PublishedValue<T>(val value: T)
 
     override val siid get() = field.siid
     override val piid get() = field.piid
@@ -104,7 +108,12 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     }
 
     protected fun publishValue(value: T) {
+        currentValue = PublishedValue(value)
         observers.forEach { it.onUpdateValue(value) }
+    }
+
+    internal fun replayValue(observer: WidgetObserver<T>) {
+        currentValue?.let { observer.onUpdateValue(it.value) }
     }
 
     protected open fun onBoundValue(value: Any) = publishValue(value as T)
@@ -181,6 +190,7 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     open fun recycler() {
         _miotDeviceManager = null
         observers.clear()
+        currentValue = null
         properties.clear()
         actions.clear()
     }

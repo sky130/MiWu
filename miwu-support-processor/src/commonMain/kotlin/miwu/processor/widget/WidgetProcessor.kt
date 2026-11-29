@@ -50,6 +50,10 @@ internal class WidgetProcessor(
         actionMappings: MutableMap<ServiceItem, ClassName>
     ) {
         val annotations = declaration.annotations
+        if (annotations.count { it.annotationType.resolve().declaration.qualifiedName?.asString() in REGION_ANNOTATIONS } > 1) {
+            logger.error("Widget 只能声明一个页面区域", declaration)
+            return
+        }
         val services = annotations.extractStringList(ANNOTATION_SERVICE)
         val properties = annotations.extractStringList(ANNOTATION_PROPERTY)
         val actions = annotations.extractStringList(ANNOTATION_ACTION)
@@ -272,6 +276,14 @@ internal class WidgetProcessor(
     }
 
     companion object {
+        private val REGION_ANNOTATIONS = setOf(
+            "miwu.annotation.widget.Header",
+            "miwu.annotation.widget.HeaderPanel",
+            "miwu.annotation.widget.ControlPanel",
+            "miwu.annotation.widget.Body",
+            "miwu.annotation.widget.FooterPanel",
+            "miwu.annotation.widget.Footer",
+        )
         private const val PACKAGE_NAME = "miwu.support.generated.widget"
         private const val PROPERTY_REGISTRY_NAME = "PropertyRegistry"
         private const val ACTION_REGISTRY_NAME = "ActionRegistry"

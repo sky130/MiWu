@@ -7,6 +7,4 @@ import miwu.support.MiwuLayout
 @Widget
 @ControlPanel
 @Bind<Property>("curtain", "motor-control")
-class CurtainLayout : MiwuLayout<Int>() {
-    override val isMultiAttribute = true
-}
+class CurtainLayout : MiwuLayout<Int>()

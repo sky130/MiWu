@@ -9,11 +9,15 @@ abstract class MiwuActionWrapper(context: Context, widget: MiwuWidget<Unit>) :
 
     open val onClickView: View get() = view
 
-    override fun init() {
-        super.init()
+    override fun onInitialized() {
         onClickView.setOnClickListener {
             onClick()
         }
+    }
+
+    override fun onRecycler() {
+        onClickView.setOnClickListener(null)
+        super.onRecycler()
     }
 
     open fun onClick() {}

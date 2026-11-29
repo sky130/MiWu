@@ -1,9 +1,8 @@
-@file:Suppress("UNCHECKED_CAST")
-
 package miwu.support.manager
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import miwu.icon.Icons
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.model.spec.SpecAtt
@@ -15,8 +14,18 @@ import miwu.support.generated.mock.MockRegistry
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.mock.MOCK_PREFIX
 import miwu.support.translate.TranslateHelper
+import miwu.support.urn.Urn
 
 abstract class MiotDeviceManager {
+
+    sealed interface State {
+        data object Idle : State
+        data class Loading(val generation: Long) : State
+        data class Ready(val generation: Long, val layout: MiwuWidgetLayout) : State
+        data class Failed(val generation: Long, val cause: Throwable) : State
+    }
+
+    abstract val state: StateFlow<State>
 
     /**
      * [MiwuWidget] 的布局容器
@@ -68,7 +77,7 @@ abstract class MiotDeviceManager {
          * @param dispatcher 用于更新 UI 数据的线程
          * @param callback 用于回调设备初始化状态
          *
-         * @return [MiotDeviceManager], or null when the device has no spec type
+         * @return 设备没有有效规格时返回 null
          */
         fun build(
             miot: MiotDeviceClient?,
@@ -102,6 +111,8 @@ abstract class MiotDeviceManager {
             val device =
                 if (isMockDevice) device.copy(specType = specType.substring(MOCK_PREFIX.length))
                 else device
+            val deviceUrn = runCatching { Urn.parseFrom(requireNotNull(device.specType)) }
+                .getOrNull()?.takeIf { it.type == "device" } ?: return null
             return MiotDeviceManagerImpl(
                 if (isMockDevice) null else miot,
                 specAttrProvider,
@@ -112,7 +123,8 @@ abstract class MiotDeviceManager {
                 uiDispatcher,
                 workDispatcher,
                 callback,
-                MockRegistry::createMockClient
+                MockRegistry::createMockClient,
+                deviceUrn
             )
         }
     }

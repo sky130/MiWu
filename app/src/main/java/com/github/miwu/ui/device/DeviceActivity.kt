@@ -8,7 +8,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.github.miwu.R as AppR
-import com.github.miwu.ui.device.DeviceViewModel.Event.DeviceInitiated
 import com.github.miwu.utils.Logger
 import kndroidx.activity.ViewActivityX
 import kndroidx.extension.start
@@ -18,8 +17,9 @@ import miwu.android.R
 import miwu.android.wrapper.base.ViewMiwuWrapper
 import miwu.miot.model.miot.MiotDevice
 import miwu.support.MiwuWidget
-import miwu.support.MiwuWrapper
 import miwu.support.generated.wrapper.WrapperRegistry
+import miwu.support.layout.MiwuWidgetLayout
+import miwu.support.manager.MiotDeviceManager.State
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import com.github.miwu.databinding.ActivityDeviceBinding as Binding
 
@@ -28,47 +28,62 @@ class DeviceActivity : ViewActivityX<Binding>(Binding::inflate) {
     private val logger = Logger()
     private val marginBottom by lazy { resources.getDimensionPixelSize(R.dimen.device_miwu_layout_margin_bottom) }
     private val wrapperList = arrayListOf<ViewMiwuWrapper<*>>()
+    private var renderedGeneration: Long? = null
     private var hasFavoriteAction = false
 
     override fun init() {
-        if (viewModel.device == null || viewModel.manager == null) {
-            logger.error("device = ${viewModel.device}, manager = ${viewModel.manager}")
+        val manager = viewModel.manager
+        if (manager == null) {
+            logger.error("Device manager unavailable: did={}", viewModel.device?.did)
             "设备不可用，请返回后重试".toast()
             finish()
             return
         }
-        with(viewModel) {
-            lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    event.collect { pendingEvent ->
-                        pendingEvent?.let {
-                            onEvent(it)
-                            consumeEvent(it)
-                        }
-                    }
-                }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                manager.state.collect { renderState(it) }
             }
-            printDeviceInfo()
-            updateFavoriteButton()
-            manager?.init()
         }
+        binding.retryButton.setOnClickListener { manager.init() }
+        viewModel.printDeviceInfo()
+        updateFavoriteButton()
+        manager.init()
     }
 
     override fun onDestroy() {
-        viewModel.manager?.stop()
+        clearDeviceLayout()
+        if (!isChangingConfigurations) viewModel.manager?.stop()
         super.onDestroy()
     }
 
-    fun onEvent(event: DeviceViewModel.Event) {
-        when (event) {
-            DeviceInitiated -> {
-                initDeviceLayout()
-                if (wrapperList.isNotEmpty()) {
-                    binding.placeholder.isVisible = false
-                }
-                wrapperList.forEach(MiwuWrapper<*>::init)
+    private fun renderState(state: State) {
+        when (state) {
+            State.Idle, is State.Loading -> {
+                if (renderedGeneration != null) clearDeviceLayout()
+                showPlaceholder(AppR.string.loading)
+            }
+
+            is State.Ready -> {
+                if (renderedGeneration == state.generation) return
+                clearDeviceLayout()
+                initDeviceLayout(state.layout)
+                renderedGeneration = state.generation
+                if (wrapperList.isEmpty()) showPlaceholder(AppR.string.current_not_support)
+                else binding.placeholder.isVisible = false
+            }
+
+            is State.Failed -> {
+                if (renderedGeneration != null) clearDeviceLayout()
+                logger.error("Device layout failed: did={}", viewModel.device?.did, state.cause)
+                showPlaceholder(AppR.string.device_load_failed, retry = true)
             }
         }
+    }
+
+    private fun showPlaceholder(message: Int, retry: Boolean = false) {
+        binding.placeholderMessage.setText(message)
+        binding.retryButton.isVisible = retry
+        binding.placeholder.isVisible = true
     }
 
     fun onStarButtonClick() {
@@ -97,9 +112,12 @@ class DeviceActivity : ViewActivityX<Binding>(Binding::inflate) {
         onWrapperCreated: T.(ViewMiwuWrapper<*>) -> Unit = { addWrapper(it) }
     ) = createWrapper(widget)
         ?.also { logger.debug("Widget found: {}", widget) }
-        ?.also { isVisible = true }
-        ?.also { onWrapperCreated(it) }
-        ?.also(wrapperList::add)
+        ?.also {
+            wrapperList.add(it)
+            onWrapperCreated(it)
+            it.init()
+            isVisible = true
+        }
 
     private fun ViewGroup.addWrapper(wrapper: ViewMiwuWrapper<*>) =
         wrapper.view
@@ -114,8 +132,22 @@ class DeviceActivity : ViewActivityX<Binding>(Binding::inflate) {
             setMargins(0, 0, 0, marginBottom)
         }
 
-    private fun initDeviceLayout() {
-        with(viewModel.manager?.layout ?: return) {
+    private fun clearDeviceLayout() {
+        wrapperList.forEach { it.recycler() }
+        wrapperList.clear()
+        renderedGeneration = null
+        with(binding) {
+            listOf(header, headerPanel, controlPanel, footerPanel, footer, unknown).forEach {
+                it.removeAllViews()
+                it.isVisible = false
+            }
+            body.clear()
+            body.isVisible = false
+        }
+    }
+
+    private fun initDeviceLayout(layout: MiwuWidgetLayout) {
+        with(layout) {
             with(binding) {
                 Header {
                     header.addWidget(it)

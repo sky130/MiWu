@@ -39,15 +39,21 @@
                     android:src="@drawable/ic_miwu_placeholder" />
 
                 <TextView
+                    android:id="@+id/placeholder_message"
                     style="@style/Wear.DescText"
                     android:layout_marginTop="10dp"
-                    android:text="@string/current_not_support" />
+                    android:text="@string/loading" />
 
                 <TextView
                     style="@style/Wear.DescText"
                     android:text="@{viewModel.device.model}"
                     tools:text="model:114514:test"/>
 
+                <com.github.miwu.view.AppButton
+                    android:id="@+id/retry_button"
+                    style="@style/Wear.AppButton"
+                    android:text="@string/retry"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout

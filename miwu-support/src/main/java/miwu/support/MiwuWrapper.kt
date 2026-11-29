@@ -10,6 +10,20 @@ import miwu.support.icon.Icon
 abstract class MiwuWrapper<T>(val widget: MiwuWidget<T>) : WidgetObserver<T> {
 
     private var canUpdate = true
+    private var initialized = false
+    private val observer = object : WidgetObserver<T> {
+        override fun onUpdateValue(value: T) {
+            if (initialized && canUpdate) this@MiwuWrapper.onUpdateValue(value)
+        }
+
+        override fun onUpdateValue(siid: Int, piid: Int, value: Any) {
+            if (initialized && canUpdate) this@MiwuWrapper.onUpdateValue(siid, piid, value)
+        }
+
+        override fun onActionCallback(siid: Int, aiid: Int, output: Any?) {
+            if (initialized) this@MiwuWrapper.onActionCallback(siid, aiid, output)
+        }
+    }
     val propertyListenerList =
         mutableMapOf<Pair<Int, Int>, Pair<SpecProperty, (property: SpecProperty, value: Any) -> Unit>>()
     val actionListenerList =
@@ -160,17 +174,42 @@ abstract class MiwuWrapper<T>(val widget: MiwuWidget<T>) : WidgetObserver<T> {
     val Pair<T, T>.from get() = first
     val Pair<T, T>.to get() = second
 
-    init {
-        widget.addObserver(this)
-    }
-
     /**
      * 初始化 Wrapper
      */
     abstract fun initWrapper()
 
     abstract override fun onUpdateValue(value: T)
-    open fun init() = initWrapper()
+
+    open fun init() {
+        if (initialized) return
+        canUpdate = true
+        initialized = true
+        try {
+            initWrapper()
+            onInitialized()
+            widget.addObserver(observer)
+            widget.replayValue(observer)
+        } catch (error: Exception) {
+            recycler()
+            throw error
+        }
+    }
+
+    protected open fun onInitialized() = Unit
+
+    fun recycler() {
+        if (!initialized) return
+        initialized = false
+        widget.removeObserver(observer)
+        propertyListenerList.clear()
+        actionListenerList.clear()
+        canUpdate = false
+        onRecycler()
+    }
+
+    protected open fun onRecycler() = Unit
+
     open fun onActionCallback(value: Any) = Unit
 
     /**
@@ -200,7 +239,6 @@ abstract class MiwuWrapper<T>(val widget: MiwuWidget<T>) : WidgetObserver<T> {
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
     override fun onUpdateValue(
         siid: Int, piid: Int, value: Any
     ) {
@@ -209,9 +247,6 @@ abstract class MiwuWrapper<T>(val widget: MiwuWidget<T>) : WidgetObserver<T> {
             propertyListenerList[siid to piid]?.also { (property, func) ->
                 func(property, value)
             }
-        if (this.siid to this.piid == siid to piid) {
-            onUpdateValue(value as T)
-        }
     }
 
     /**

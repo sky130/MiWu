@@ -14,9 +14,17 @@ class RecyclerGridLayout(context: Context, attr: AttributeSet) : RecyclerView(co
     private val adapter = GridAdapter()
     private val viewList = mutableListOf<View>()
 
-    fun add(view: View){
+    fun add(view: View) {
         viewList.add(view)
         adapter.notifyItemInserted(viewList.size - 1)
+    }
+
+    fun clear() {
+        val count = viewList.size
+        if (count == 0) return
+        viewList.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        viewList.clear()
+        adapter.notifyItemRangeRemoved(0, count)
     }
 
     init {
@@ -88,7 +96,13 @@ class RecyclerGridLayout(context: Context, attr: AttributeSet) : RecyclerView(co
         ) {
             val view = viewList[position]
             holder.container.removeAllViews()
+            (view.parent as? ViewGroup)?.removeView(view)
             holder.container.addView(view)
+        }
+
+        override fun onViewRecycled(holder: GridViewHolder) {
+            holder.container.removeAllViews()
+            super.onViewRecycled(holder)
         }
 
         override fun getItemCount(): Int = viewList.size

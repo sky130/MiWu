@@ -11,18 +11,13 @@ import com.github.miwu.domain.repository.FavoriteDeviceRepository
 import com.github.miwu.domain.usecase.device.ResolveDeviceSessionUseCase
 import com.github.miwu.utils.Logger
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import miwu.android.icon.generated.icon.AndroidIcons
 import miwu.android.translate.AndroidTranslateHelper
-import miwu.miot.model.spec.SpecAtt
 import miwu.miot.model.miot.MiotDevice
 import miwu.miot.provider.MiotSpecAttrProvider
 import miwu.support.manager.MiotDeviceManager
 import org.koin.core.annotation.KoinViewModel
-import org.koin.core.annotation.Named
 import org.koin.core.annotation.Provided
 
 @KoinViewModel
@@ -35,20 +30,18 @@ class DeviceViewModel(
     private val specAttrProvider: MiotSpecAttrProvider,
     resolveDeviceSession: ResolveDeviceSessionUseCase,
     clientFactory: MiotClientFactory,
-) : AndroidViewModel(application), MiotDeviceManager.Callback {
+) : AndroidViewModel(application) {
     private val logger = Logger()
-    private val mutableEvent = MutableStateFlow<Event?>(null)
     private val session = resolveDeviceSession(savedStateHandle["did"])
     val device: MiotDevice? = session?.device
     private val user = session?.user
     private val miotDeviceClient = user?.let(clientFactory::createDeviceClient)
-    val event: StateFlow<Event?> = mutableEvent.asStateFlow()
     val isFromTile = savedStateHandle.get<Boolean>("isFromTile") ?: false
     private var favorite = device?.let { current ->
         favoriteDeviceRepository.devices.value.any { it.did == current.did }
     } == true
     val isFavorite: Boolean get() = favorite
-    val manager: MiotDeviceManager? by lazy {
+    private val managerDelegate = lazy {
         val currentDevice = device ?: return@lazy null
         MiotDeviceManager.build(
             miotDeviceClient,
@@ -58,10 +51,10 @@ class DeviceViewModel(
             AndroidCache(application),
             AndroidTranslateHelper,
             uiDispatcher,
-            workDispatcher,
-            this
+            workDispatcher
         )
     }
+    val manager by managerDelegate
 
     fun printDeviceInfo() {
         device?.run {
@@ -91,24 +84,9 @@ class DeviceViewModel(
         return favorite
     }
 
-    override fun onDeviceInitiated() {
-        mutableEvent.value = Event.DeviceInitiated
-    }
-
-    fun consumeEvent(event: Event) {
-        mutableEvent.compareAndSet(event, null)
-    }
-
     override fun onCleared() {
+        if (managerDelegate.isInitialized()) manager?.stop()
         miotDeviceClient?.close()
         super.onCleared()
-    }
-
-    override fun onDeviceAttLoaded(specAtt: SpecAtt) {
-        logger.info("Device attributes loaded: did={}", device?.did)
-    }
-
-    sealed interface Event {
-        object DeviceInitiated : Event
     }
 }

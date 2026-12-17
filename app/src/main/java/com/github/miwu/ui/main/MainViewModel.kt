@@ -11,6 +11,8 @@ import com.github.miwu.domain.usecase.device.GetSortedDevicesUseCase
 import com.github.miwu.domain.usecase.room.GetSortedRoomsUseCase
 import com.github.miwu.domain.usecase.scene.GetHomeScenesUseCase
 import com.github.miwu.ui.common.mapFragmentState
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import miwu.miot.model.miot.MiotScene
 import org.koin.core.annotation.KoinViewModel
@@ -29,6 +31,8 @@ class MainViewModel(
     val info = homeRepository.userInfo
     val home = homeRepository.currentHome
     val loginStatus = accountRepository.loginState
+    private val logoutFailures = Channel<Unit>(Channel.CONFLATED)
+    val logoutFailure = logoutFailures.receiveAsFlow()
     val metadataHandler = metadataRepository.metadata
 
     val devices = getSortedDevices().asLiveData()
@@ -51,7 +55,7 @@ class MainViewModel(
 
     fun logout() {
         viewModelScope.launch {
-            accountRepository.logout()
+            accountRepository.logout().onFailure { logoutFailures.send(Unit) }
         }
     }
 }

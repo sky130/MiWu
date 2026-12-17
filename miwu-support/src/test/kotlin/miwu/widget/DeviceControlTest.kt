@@ -6,6 +6,7 @@ import miwu.icon.Icons
 import miwu.icon.NoneIcon
 import miwu.miot.model.spec.SpecAtt
 import miwu.support.MiwuWidget
+import miwu.support.MiwuWrapper
 import miwu.support.api.WidgetObserver
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.manager.MiotDeviceManager
@@ -19,6 +20,73 @@ import org.junit.Test
 
 class DeviceControlTest {
     private val manager = RecordingManager()
+
+    @Test
+    fun incompatibleControlsDoNotPreventOtherDeviceControlsFromLoading() {
+        val missingRange = property("brightness", 2)
+        val invalidRange = property("color-temperature", 3).copy(valueRange = listOf(5000, 2000, 100))
+        val wrongFormat = property("on", 4).copy(format = "string")
+        val power = property("on", 5).copy(format = "bool")
+        val widgets = load(service("light", 2, listOf(missingRange, invalidRange, wrongFormat, power)))
+        val control = widgets.single() as SwitchBar
+        control.toggle()
+        control.dispatchProperty(2, 5, "bad")
+        assertFalse(control.canToggle)
+        control.dispatchProperty(2, 5, true)
+        assertTrue(manager.writes.isEmpty())
+        control.toggle()
+        assertEquals(listOf(Triple(2, 5, false)), manager.writes)
+    }
+
+    @Test
+    fun seekbarAlignsToItsOwnRangeAndRestoresUpdatesAfterDragging() {
+        val brightness = property("brightness", 2).copy(valueRange = listOf(1L, 101L, 5L))
+        val slider = load(service("light", 4, listOf(brightness))).single() as IntSeekbar
+        val primary = mutableListOf<Int>()
+        val extra = mutableListOf<Any>()
+        val wrapper = object : MiwuWrapper<Int>(slider) {
+            override fun initWrapper() = Unit
+            override fun onUpdateValue(value: Int) { primary.add(value) }
+            override fun onUpdateValue(siid: Int, piid: Int, value: Any) { extra.add(value) }
+        }
+        slider.registerProperty(4, 3)
+        wrapper.init()
+        wrapper.stopUpdate()
+        slider.dispatchProperty(4, 2, 6L)
+        slider.dispatchProperty(4, 2, 11L)
+        slider.dispatchProperty(4, 3, true)
+        assertTrue(primary.isEmpty())
+        wrapper.continueUpdate()
+        wrapper.continueUpdate()
+        assertEquals(listOf(11), primary)
+        assertEquals(listOf(true), extra)
+        slider.setProgress(12)
+        slider.setProgress(24)
+        assertEquals(listOf(Triple(4, 2, 26)), manager.writes)
+        wrapper.recycler()
+    }
+
+    @Test
+    fun readOnlyButtonsAndUnknownTemperaturesCannotWrite() {
+        val temperature = property("target-temperature", 2).copy(format = "float", valueRange = listOf(16, 30, 0.5))
+        val mode = property("mode", 3, 1 to "Auto").copy(access = listOf("read"))
+        val power = property("on", 4).copy(format = "bool", access = listOf("read"))
+        val widgets = load(service("air-conditioner", 2, listOf(temperature, mode, power)))
+        val control = widgets.filterIsInstance<NumberValueController>().single()
+        control.increase()
+        control.dispatchProperty(2, 2, "bad")
+        control.decrease()
+        val button = widgets.filterIsInstance<SwitchButton>().single()
+        button.dispatchProperty(2, 4, false)
+        button.toggle()
+        widgets.filterIsInstance<ModeButton>().single().select()
+        assertTrue(manager.writes.isEmpty())
+        control.dispatchProperty(2, 2, 29.5)
+        control.increase()
+        control.dispatchProperty(2, 2, 30)
+        control.increase()
+        assertEquals(listOf(Triple(2, 2, 30.0)), manager.writes)
+    }
 
     @Test
     fun fanOnlyWritesOnExplicitChangesAndSkipsMissingLevels() {
@@ -103,8 +171,12 @@ class DeviceControlTest {
         val translator = object : TranslateHelper {
             override fun translate(origin: String) = origin
         }
-        val loader = WidgetLoader(device, manager, setOf(FanController::class.java, VacuumButton::class.java),
-            manager.layout, icons, translator)
+        val supported = setOf(
+            FanController::class.java, VacuumButton::class.java, IntSeekbar::class.java,
+            ColorTemperatureSeekbar::class.java, NumberValueController::class.java,
+            ModeButton::class.java, SwitchBar::class.java, SwitchButton::class.java,
+        )
+        val loader = WidgetLoader(device, manager, supported, manager.layout, icons, translator)
         return loader.loadWidgets(SpecAtt("test", services.toList(), type)).map {
             it.bind()
             it.widget

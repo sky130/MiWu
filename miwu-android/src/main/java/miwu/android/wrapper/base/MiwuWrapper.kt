@@ -10,14 +10,7 @@ abstract class MiwuWrapper<T>(context: Context, widget: MiwuWidget<T>) :
     open val onClickView: View get() = view
 
     override fun onInitialized() {
-        onClickView.setOnClickListener {
-            onClick()
-        }
-    }
-
-    override fun onRecycler() {
-        onClickView.setOnClickListener(null)
-        super.onRecycler()
+        onClickView.onClick { this@MiwuWrapper.onClick() }
     }
 
     open fun onClick() {}

@@ -2,24 +2,19 @@ package miwu.widget
 
 import miwu.annotation.*
 import miwu.annotation.widget.Header
-import miwu.support.MiwuWidget
+import miwu.miot.model.spec.SpecProperty
 
 @Widget
 @Header
 @Bind<Property>("*", "*")
-class FanLevelController : MiwuWidget<Int>() {
+class FanLevelController : IntegerControl() {
     private val levels by lazy { valueList.map { it.value }.distinct().sorted() }
-    private var current: Int? = null
-
-    val maxLevel get() = levels.lastOrNull() ?: this.field.valueRange?.second
+    val maxLevel get() = levels.lastOrNull() ?: valueRangeOrNull?.second
     val canIncrease get() = nextLevel(1) != null
     val canDecrease get() = nextLevel(-1) != null
 
-    override fun onBoundValue(value: Any) {
-        val level = (value as? Number)?.toInt() ?: return
-        current = level
-        publishValue(level)
-    }
+    internal override fun accepts(property: SpecProperty) = super.accepts(property) &&
+        "read" in property.access && (!property.valueList.isNullOrEmpty() || property.hasIntRange())
 
     fun increase() {
         nextLevel(1)?.let { update(it) }
@@ -31,13 +26,13 @@ class FanLevelController : MiwuWidget<Int>() {
 
     private fun nextLevel(direction: Int): Int? {
         if (!allowWrite) return null
-        val level = current ?: return null
+        val level = value ?: return null
         if (levels.isNotEmpty()) {
             val index = levels.indexOf(level)
             return if (index < 0) null else levels.getOrNull(index + direction)
         }
-        val (min, max) = field.valueRange ?: return null
-        val step = field.valueStep?.takeIf { it > 0 } ?: return null
+        val (min, max) = valueRangeOrNull ?: return null
+        val step = valueStepOrNull ?: return null
         val next = level.toLong() + step.toLong() * direction
         return next.takeIf { it in min.toLong()..max.toLong() }?.toInt()
     }

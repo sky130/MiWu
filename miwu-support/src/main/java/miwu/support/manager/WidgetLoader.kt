@@ -74,15 +74,15 @@ class WidgetLoader(
         check(type !in visited) { "@ValueList 的 pointTo 存在循环：${type.qualifiedName}" }
         val pointTo = type.java.getAnnotation(ValueList::class.java)?.pointTo
         if (pointTo == ValueList::class) {
-            return property.valueList.orEmpty().distinctBy { property.normalizeValue(it.value) }.map { item ->
-                type.java.getDeclaredConstructor().newInstance().also { widget ->
-                    configureProperty(widget, service, property, specAtt)
-                    widget.field.apply {
-                        desc = item.description
-                        descTranslation = item.descriptionTranslation
-                        setDefaultValue(item.value)
-                    }
+            return property.valueList.orEmpty().distinctBy { property.normalizeValue(it.value) }.mapNotNull { item ->
+                val widget = type.java.getDeclaredConstructor().newInstance()
+                if (!configureProperty(widget, service, property, specAtt)) return@mapNotNull null
+                widget.field.apply {
+                    desc = item.description
+                    descTranslation = item.descriptionTranslation
+                    setDefaultValue(item.value)
                 }
+                widget
             }
         }
         if (pointTo != null) {
@@ -90,7 +90,7 @@ class WidgetLoader(
             return createPropertyWidgets(widgetType, service, property, specAtt, visited + type)
         }
         val widget = type.java.getDeclaredConstructor().newInstance()
-        configureProperty(widget, service, property, specAtt)
+        if (!configureProperty(widget, service, property, specAtt)) return emptyList()
         return listOf(widget)
     }
 
@@ -114,7 +114,7 @@ class WidgetLoader(
                     val (service, property) = services.mapNotNull { service ->
                         service.properties?.firstOrNull { it.name == binding.item }?.let { service to it }
                     }.singleOrNull() ?: continue
-                    binding.create().also { configureProperty(it, service, property, specAtt) }
+                    binding.create().takeIf { configureProperty(it, service, property, specAtt) } ?: continue
                 }
                 LayoutBindingKind.ACTION -> {
                     val (service, action) = services.mapNotNull { service ->
@@ -132,9 +132,11 @@ class WidgetLoader(
         service: SpecAtt.Service,
         property: SpecAtt.Property,
         specAtt: SpecAtt,
-    ) {
+    ): Boolean {
+        if (!widget.accepts(property)) return false
         configureWidget(widget, service, specAtt)
         widget.field.apply {
+            boundProperty = property
             piid = property.iid
             propertyName = property.name
             desc = property.description
@@ -144,8 +146,9 @@ class WidgetLoader(
             allowRead = "read" in property.access
             allowNotify = "notify" in property.access
             valueList.addAll(property.valueList.orEmpty())
-            property.parsedValueRange?.let { setValueRange(it.min, it.max, it.step) }
+            property.parsedValueRange?.let(widget::bindRange)
         }
+        return true
     }
 
     private fun configureAction(

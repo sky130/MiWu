@@ -29,9 +29,4 @@ class FanLevelControllerWrapper(context: Context, widget: MiwuWidget<Int>) :
         binding.plus.isEnabled = controller.canIncrease
         binding.minus.isEnabled = controller.canDecrease
     }
-
-    override fun onRecycler() {
-        binding.plus.setOnClickListener(null)
-        binding.minus.setOnClickListener(null)
-    }
 }

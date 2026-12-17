@@ -6,24 +6,17 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.View
-import android.widget.AbsSeekBar
-import android.widget.ProgressBar
-import android.widget.SeekBar
-import androidx.appcompat.widget.AppCompatSeekBar
 
 @SuppressLint("UseCompatLoadingForDrawables")
 class AppSeekBar(
     context: Context,
     attr: AttributeSet,
 ) : BasicSeekbar(context, attr) {
-    private val onSeekBarChangeListener by lazy {
-        this::class.java
-            .superclass
-            .superclass
-            .superclass
-            .getDeclaredField("mOnSeekBarChangeListener")
-            .apply { isAccessible = true }.get(this) as OnSeekBarChangeListener
+    private var changeListener: OnSeekBarChangeListener? = null
+
+    override fun setOnSeekBarChangeListener(listener: OnSeekBarChangeListener?) {
+        changeListener = listener
+        super.setOnSeekBarChangeListener(listener)
     }
     var listener: ((Int) -> Unit)? = null
 
@@ -35,7 +28,9 @@ class AppSeekBar(
 
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        parent.requestDisallowInterceptTouchEvent(true)
+        if (isEnabled && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
         return super.dispatchTouchEvent(event)
     }
 
@@ -44,11 +39,12 @@ class AppSeekBar(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        val onSeekBarChangeListener = changeListener ?: return super.onTouchEvent(event)
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 lastX = event.x
                 lastProgress = progress
-                parent.requestDisallowInterceptTouchEvent(true)
                 onSeekBarChangeListener.onStartTrackingTouch(this)
                 return true
             }
@@ -57,10 +53,12 @@ class AppSeekBar(
                 val dx = event.x - lastX
                 val availableWidth = width - paddingLeft - paddingRight
                 if (availableWidth <= 0) return true
-                val progressPerPixel = max.toFloat() / availableWidth
-                val deltaProgress = (dx * progressPerPixel).toInt()
-                progress = lastProgress + deltaProgress
-                onSeekBarChangeListener.onProgressChanged(this, progress, true)
+                val progressPerPixel = span.toFloat() / availableWidth
+                val target = lastProgress + (dx * progressPerPixel).toInt()
+                if (target != progress) {
+                    progress = target
+                    onSeekBarChangeListener.onProgressChanged(this, progress, true)
+                }
                 return true
             }
 

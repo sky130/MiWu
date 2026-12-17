@@ -14,21 +14,12 @@ class SwitchBarWrapper(context: Context, widget: MiwuWidget<Boolean>) :
     MiwuWrapper<Boolean>(context, widget) {
     override val view get() = binding.root
     private val binding by viewBinding(MiotWidgetSwitchBarBinding::inflate)
-    private var value = false
-        set(value) {
-            field = value
-            val (res, text) = when (value) {
-                true -> R.drawable.bg_switch_button_on to "关闭"
-                false -> R.drawable.bg_switch_button_off to "开启"
-            }
-            binding.apply {
-                img.setBackgroundResource(res)
-                title.text = text
-            }
-        }
+    private val control = widget as SwitchBar
 
     override fun onUpdateValue(value: Boolean) {
-        this.value = value
+        binding.img.setBackgroundResource(if (value) R.drawable.bg_switch_button_on else R.drawable.bg_switch_button_off)
+        binding.title.text = if (value) "关闭" else "开启"
+        onClickView.isEnabled = control.canToggle
     }
 
     override fun initWrapper() {
@@ -39,10 +30,8 @@ class SwitchBarWrapper(context: Context, widget: MiwuWidget<Boolean>) :
             }
         }
         binding.img.setIcon(icon)
+        onClickView.isEnabled = false
     }
 
-    override fun onClick() {
-        value = !value
-        update(value)
-    }
+    override fun onClick() = control.toggle()
 }

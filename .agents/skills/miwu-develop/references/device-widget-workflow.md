@@ -10,9 +10,9 @@
 
 ## 编写 MiwuWidget 与 Wrapper
 
-1. 在 `miwu-support/src/main/java/miwu/widget/` 复用现有 `MiwuWidget<T>` 写法：无参 `@Widget`，按规格选 `T`，用 `@Bind<Property>(服务名, 属性名)` 或 `@Bind<Action>(服务名, 动作名)` 绑定。顶层组件最多声明一个区域注解，例如 `@HeaderPanel`；没有区域的顶层组件归 `Unknown`。
-2. 属性组件通过 `update(value)` 写入，动作组件通过 `action(vararg input)` 执行；按 `allowRead`、`allowWrite`、`allowNotify` 约束交互，读设备回传值更新展示。涉及枚举时先确定是让一个组件管理 `valueList`，还是用 `@ValueList` 展开；用到 `valueRange`、`valueStep` 或 `defaultValue` 前确认资料已被加载器填充。
-3. 在 `miwu-android/src/main/java/miwu/android/wrapper/` 对照 `SwitchBarWrapper.kt`、`IntSeekbarWrapper.kt`：`@Wrapper(FooWidget::class)` 对应 `(Context, MiwuWidget<T>)` 主构造器，使用现有 Android Wrapper 基类和 ViewBinding。区域、规格和控制由支持层提供，视图、点击和展示由 Wrapper 负责。
+1. 在 `miwu-support/src/main/java/miwu/widget/` 复用现有 `MiwuWidget<T>` 写法：无参 `@Widget`，按组件发布的状态选 `T`，用 `@Bind<Property>(服务名, 属性名)` 或 `@Bind<Action>(服务名, 动作名)` 绑定。顶层组件最多声明一个区域注解，例如 `@HeaderPanel`；没有区域的顶层组件归 `Unknown`。
+2. 属性组件通过 `update(value)` 写入，动作组件通过 `action(vararg input)` 执行；按 `allowRead`、`allowWrite`、`allowNotify` 约束交互，读设备回传值更新展示。涉及枚举时先确定是让一个组件管理 `valueList`，还是用 `@ValueList` 展开；优先用 `valueRangeOrNull`、`valueStepOrNull` 和 `defaultValueOrNull`。需要范围、枚举或特定格式时，在 `accepts(property)` 里检查，无效规格只跳过对应组件。开关、滑条和数值组件分别可复用 `SwitchControl`、`SeekbarControl` 和 `NumericControl`。连续加减或切换时用 `updateRelative` 依据已排队的目标值计算下一次写入。
+3. 在 `miwu-android/src/main/java/miwu/android/wrapper/` 对照 `SwitchBarWrapper.kt`、`IntSeekbarWrapper.kt`：`@Wrapper(FooWidget::class)` 优先使用 `(Context, FooWidget)` 主构造器，通用控件也可接收 `MiwuWidget<T>`，使用现有 Android Wrapper 基类和 ViewBinding。区域、规格和控制由支持层提供，视图、点击和展示由 Wrapper 负责。
 4. 优先复用 `Icons`。新增图标时按 `miwu-support/icons.txt` 的现有映射和 `miwu-android/src/main/res/drawable` 的 `ic_*` 资源接入；Widget 用 `override val icon get() = Icons.Foo`，避免构造时提前访问尚未注入的图标。
 
 ## Mock 与验证

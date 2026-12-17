@@ -1,15 +1,18 @@
 package miwu.miot.utils
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import miwu.miot.exception.MiotHttpException
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
 import okio.Buffer
-import miwu.miot.exception.MiotHttpException
-import kotlinx.coroutines.CancellationException
+import java.io.IOException
 import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
 
@@ -44,6 +47,17 @@ internal suspend inline fun <reified T> OkHttpClient.get(
     body: RequestBody? = null,
     headers: Map<String, String> = emptyMap(),
     dispatcher: CoroutineDispatcher,
+): Result<T> = request(url, body, headers, dispatcher) { response ->
+    val text = response.body.string()
+    if (T::class == String::class) text as T else text.to<T>().getOrThrow()
+}
+
+internal suspend fun <T> OkHttpClient.request(
+    url: String,
+    body: RequestBody? = null,
+    headers: Map<String, String> = emptyMap(),
+    dispatcher: CoroutineDispatcher,
+    read: (Response) -> T,
 ): Result<T> = withContext(dispatcher) {
     runCatchingSuspend {
         val request = Request.Builder()
@@ -51,15 +65,23 @@ internal suspend inline fun <reified T> OkHttpClient.get(
             .apply { if (body != null) post(body) }
             .apply { headers.forEach(::addHeader) }
             .build()
-        newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw MiotHttpException("HTTP ${response.code} for ${request.url}")
-            }
-            return@runCatchingSuspend when (T::class) {
-                Response::class -> response as T
-                String::class -> response.body.string() as T
-                else -> response.body.string().to<T>().getOrThrow()
-            }
+        suspendCancellableCoroutine { continuation ->
+            val call = newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching {
+                        response.use {
+                            if (!it.isSuccessful) throw MiotHttpException("HTTP ${it.code}")
+                            read(it)
+                        }
+                    })
+                }
+            })
         }
     }
 }

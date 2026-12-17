@@ -10,6 +10,7 @@ import io.ktor.http.Url
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -19,6 +20,8 @@ import miwu.miot.kmp.service.createHomeService
 import miwu.miot.kmp.impl.provider.buildLoginQrCodeUrl
 import miwu.miot.kmp.impl.provider.findSetCookie
 import miwu.miot.kmp.impl.provider.isLoginTimeout
+import miwu.miot.kmp.impl.provider.parseLogin
+import miwu.miot.exception.MiotBusinessException
 import miwu.miot.kmp.utils.MiotAuthHttpClient
 import miwu.miot.kmp.utils.MiotAuthKtorfit
 import miwu.miot.exception.MiotTimeoutException
@@ -26,6 +29,14 @@ import miwu.miot.model.MiotUser
 import miwu.miot.model.request.GetDevices
 
 class MiotTransportContractTest {
+    @Test
+    fun failedLoginDoesNotRequireUserFields() {
+        val error = assertFailsWith<MiotBusinessException> {
+            """{"code":-42,"desc":"rejected"}""".parseLogin()
+        }
+        assertEquals(-42, error.code)
+    }
+
     @Test
     fun getDevicesUsesSharedRequestContract() = runBlocking {
         var requestBody = ""

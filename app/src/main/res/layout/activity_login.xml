@@ -87,10 +87,19 @@
                         tools:src="@drawable/qr_code_stub" />
 
                     <TextView
+                        android:id="@+id/qr_hint"
                         style="@style/Wear.Text"
                         android:layout_marginTop="10dp"
                         android:lineSpacingExtra="-4dp"
                         android:text="@string/plz_user_mi_app_scan_qrcode" />
+
+                    <Button
+                        android:id="@+id/qr_retry"
+                        style="@style/Wear.NormalButton"
+                        android:layout_marginTop="10dp"
+                        android:onClick="@{() -> viewModel.requestQRCodeLogin()}"
+                        android:text="@string/retry"
+                        android:visibility="gone" />
 
                 </LinearLayout>
 

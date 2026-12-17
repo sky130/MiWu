@@ -89,7 +89,6 @@ dependencies {
     implementation(project(":miot-api"))
     implementation(project(":miot-api-common"))
     implementation(project(":miot-api-impl"))
-    implementation(project(":miot-api-kmp-impl"))
     implementation(project(":miwu-dispatchers"))
 
 
@@ -166,6 +165,7 @@ dependencies {
 
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.room.testing)

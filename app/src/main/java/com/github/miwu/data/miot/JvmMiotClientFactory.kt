@@ -5,14 +5,20 @@ import miwu.miot.client.MiotClientSession
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.client.MiotHomeClient
 import miwu.miot.client.MiotUserClient
-import miwu.miot.impl.client.MiotClientSessionImpl
 import miwu.miot.model.MiotUser
 import org.koin.core.annotation.Singleton
 
 @Singleton
 class JvmMiotClientFactory : MiotClientFactory {
-    private var currentUser: MiotUser? = null
-    private var currentSession: MiotClientSession? = null
+    private var managed = false
+    private var currentSession: AccountSession? = null
+
+    @Synchronized
+    override fun openSession(user: MiotUser, refresh: suspend (MiotUser) -> Result<MiotUser>) {
+        managed = true
+        currentSession?.close()
+        currentSession = AccountSession(user, refresh)
+    }
 
     override fun createUserClient(user: MiotUser): MiotUserClient =
         sessionFor(user).userClient
@@ -27,16 +33,14 @@ class JvmMiotClientFactory : MiotClientFactory {
     override fun close() {
         currentSession?.close()
         currentSession = null
-        currentUser = null
     }
 
     @Synchronized
     private fun sessionFor(user: MiotUser): MiotClientSession {
-        if (currentUser != user || currentSession == null) {
-            currentSession?.close()
-            currentSession = MiotClientSessionImpl(user)
-            currentUser = user
-        }
-        return checkNotNull(currentSession)
+        currentSession?.takeIf { it.matches(user, managed) }?.let { return it }
+        // 账号仓库接管后，过期页面不能凭旧账号重新打开连接。
+        if (managed) return AccountSession(null)
+        currentSession?.close()
+        return AccountSession(user).also { currentSession = it }
     }
 }

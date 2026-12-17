@@ -46,15 +46,18 @@ class AccountRepositoryImpl(
     }
 
     override suspend fun saveUser(user: MiotUser): MiotUser = stateMutex.withLock {
-        saveUserLocked(user)
+        val stored = user.copy(deviceId = deviceIdProvider.id)
+        dataStore.updateData { stored }
+        openSession(stored, ++authGeneration)
+        currentUser = stored
+        mutableLoginState.value = LoginState.Success
+        stored
     }
 
     override suspend fun logout(): Result<Unit> = stateMutex.withLock {
         runCatchingSuspend {
             dataStore.updateData { MiotUserSerializer.defaultValue }
-            authGeneration++
-            currentUser = null
-            clientFactory.close()
+            invalidateSession()
             withContext(NonCancellable) {
                 try {
                     loginProvider.clearSession()
@@ -77,51 +80,62 @@ class AccountRepositoryImpl(
                 mutableLoginState.value = LoginState.LoggedOut
                 return
             }
+            openSession(user, authGeneration)
             user
         }
         val check = runCatchingSuspend {
             if (user.serviceToken.isBlank() || user.ssecurity.isBlank()) return@runCatchingSuspend false
-            val client = stateMutex.withLock {
-                if (authGeneration == 0L) clientFactory.createUserClient(user) else null
-            }
-            client?.getIsServiceTokenValid()?.getOrThrow() ?: false
+            clientFactory.createUserClient(user).getIsServiceTokenValid().getOrThrow()
         }
-        val refresh = stateMutex.withLock {
-            if (authGeneration != 0L) return
-            val error = check.exceptionOrNull()
-            when {
-                error is MiotAuthException || check.getOrNull() == false -> true
-                else -> {
-                    currentUser = user
-                    mutableLoginState.value = if (error == null) LoginState.Success
-                    else LoginState.NetworkError(error.message.orEmpty())
-                    false
-                }
-            }
+        if (check.exceptionOrNull() is MiotAuthException || check.getOrNull() == false) {
+            refreshUser(user, 0L, restoring = true)
+            return
         }
-        if (!refresh) return
-        val result = runCatchingSuspend { loginProvider.refreshServiceToken(user).getOrThrow() }
         stateMutex.withLock {
             if (authGeneration != 0L) return
-            runCatchingSuspend { saveUserLocked(result.getOrThrow()) }.onFailure { error ->
-                if (error is MiotAuthException) {
-                    clientFactory.close()
-                    mutableLoginState.value = LoginState.Failure(error.message.orEmpty(), error)
-                } else {
-                    currentUser = user
-                    mutableLoginState.value = LoginState.NetworkError(error.message.orEmpty())
-                }
+            currentUser = user
+            mutableLoginState.value = check.exceptionOrNull()?.let { LoginState.NetworkError(it.message.orEmpty()) }
+                ?: LoginState.Success
+        }
+    }
+
+    private fun openSession(user: MiotUser, generation: Long) {
+        clientFactory.openSession(user) { refreshUser(it, generation) }
+    }
+
+    private suspend fun refreshUser(
+        user: MiotUser,
+        generation: Long,
+        restoring: Boolean = false,
+    ): Result<MiotUser> = runCatchingSuspend {
+        stateMutex.withLock { check(generation == authGeneration) }
+        val result = runCatchingSuspend { loginProvider.refreshServiceToken(user).getOrThrow() }
+        stateMutex.withLock {
+            check(generation == authGeneration)
+            val refreshed = result.getOrThrow()
+            check(refreshed.userId == user.userId)
+            dataStore.updateData { refreshed }
+            if (restoring) openSession(refreshed, generation)
+            currentUser = refreshed
+            mutableLoginState.value = LoginState.Success
+            refreshed
+        }
+    }.onFailure { error ->
+        stateMutex.withLock {
+            if (generation != authGeneration) return@withLock
+            if (error is MiotAuthException) {
+                invalidateSession()
+                mutableLoginState.value = LoginState.Failure(error.message.orEmpty(), error)
+            } else if (restoring) {
+                currentUser = user
+                mutableLoginState.value = LoginState.NetworkError(error.message.orEmpty())
             }
         }
     }
 
-    private suspend fun saveUserLocked(user: MiotUser): MiotUser {
-        val storedUser = user.copy(deviceId = deviceIdProvider.id)
-        dataStore.updateData { storedUser }
+    private fun invalidateSession() {
         authGeneration++
-        if (currentUser != storedUser) clientFactory.close()
-        currentUser = storedUser
-        mutableLoginState.value = LoginState.Success
-        return storedUser
+        currentUser = null
+        clientFactory.close()
     }
 }

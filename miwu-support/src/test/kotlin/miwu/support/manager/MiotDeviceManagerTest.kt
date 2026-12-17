@@ -4,6 +4,8 @@ import java.lang.reflect.Proxy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -26,6 +28,8 @@ import miwu.support.MiwuLayout
 import miwu.support.MiwuWidget
 import miwu.support.api.Cache
 import miwu.support.api.WidgetObserver
+import miwu.support.manager.MiotDeviceManager.CommandFailure
+import miwu.support.manager.MiotDeviceManager.Connection
 import miwu.support.manager.MiotDeviceManager.State
 import miwu.support.mock.base.BaseMockMiotDeviceClient
 import miwu.support.translate.TranslateHelper
@@ -189,18 +193,96 @@ class MiotDeviceManagerTest {
             val values = parent.observeValues()
             manager.updateValue(MOTOR.first, MOTOR.second, 0)
             runCurrent()
-            advanceTimeBy(15_000)
+            advanceTimeBy(2_000)
 
             manager.updateValue(MOTOR.first, MOTOR.second, 1)
             runCurrent()
-            advanceTimeBy(17_000)
+            advanceTimeBy(1_500)
             runCurrent()
             assertEquals(listOf(MOTOR to 0, MOTOR to 1), client.writes)
             assertEquals(1, values.last())
 
-            advanceTimeBy(15_000)
+            advanceTimeBy(3_000)
             runCurrent()
             assertEquals(client.values[MOTOR], values.last())
+        }
+    }
+
+    @Test
+    fun confirmedWriteAllowsAnImmediateChangeFromAnotherController() = runTest {
+        withDevice(motorSpec()) { manager, client ->
+            val values = (manager.state.value as State.Ready).controls().single().observeValues()
+            client.values[MOTOR] = 0
+            manager.updateValue(MOTOR.first, MOTOR.second, 0)
+            runCurrent()
+            client.values[MOTOR] = 1
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertEquals(1, values.last())
+        }
+    }
+
+    @Test
+    fun pauseStopsReadsAndResumeRefreshesTheSameLayoutOnce() = runTest {
+        withDevice(motorSpec()) { manager, client ->
+            val layout = manager.layout
+            manager.pause()
+            advanceTimeBy(60_000)
+            assertEquals(1, client.reads.size)
+            manager.resume()
+            manager.resume()
+            runCurrent()
+            assertSame(layout, manager.layout)
+            assertEquals(2, client.reads.size)
+            advanceTimeBy(30_000)
+            assertTrue(client.reads.size < 16)
+        }
+    }
+
+    @Test
+    fun readFailuresBackOffAndPartialReadsKeepWorking() = runTest {
+        withDevice(motorSpec()) { manager, client ->
+            val values = (manager.state.value as State.Ready).controls().single().observeValues()
+            client.failure = IllegalStateException("网络不可用")
+            advanceTimeBy(6_000)
+            assertEquals(3, client.reads.size)
+            assertTrue(manager.connection.value is Connection.Unavailable)
+            client.failure = null
+            client.denied = STATUS
+            client.values[MOTOR] = 1
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertEquals(1, values.last())
+            assertEquals(setOf(STATUS), (manager.connection.value as Connection.Degraded).errors.keys)
+            client.denied = null
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertSame(Connection.Online, manager.connection.value)
+        }
+    }
+
+    @Test
+    fun failedCommandsReportErrorsAndReadOnlyPropertiesAreNotWritten() = runTest {
+        withDevice(motorSpec()) { manager, client ->
+            val values = (manager.state.value as State.Ready).controls().single().observeValues()
+            val failures = mutableListOf<CommandFailure>()
+            backgroundScope.launch { manager.failures.toList(failures) }
+            runCurrent()
+            val failure = IllegalStateException("设备拒绝操作")
+            client.write = { Result.failure(failure) }
+            manager.updateValue(MOTOR.first, MOTOR.second, 0)
+            runCurrent()
+            assertEquals(listOf(0, 2), values)
+            manager.doAction(2, 3)
+            runCurrent()
+            manager.updateValue(STATUS.first, STATUS.second, 1)
+            runCurrent()
+            assertEquals(3, failures.size)
+            assertSame(failure, failures.first().cause)
+            assertTrue(failures[1] is CommandFailure.Action)
+            assertTrue(failures.last() is CommandFailure.Write)
+            assertEquals(listOf(MOTOR to 0), client.writes)
+            assertTrue(manager.state.value is State.Ready)
         }
     }
 
@@ -247,15 +329,22 @@ class MiotDeviceManagerTest {
         val values = mutableMapOf(MOTOR to 2, STATUS to 2)
         val reads = mutableListOf<List<GetAtt>>()
         val writes = mutableListOf<SetAtt>()
+        var failure: Throwable? = null
+        var denied: PropertyKey? = null
         var write: suspend (SetAtt) -> Result<Unit> = { Result.success(Unit) }
 
         override suspend fun onGet(att: Array<out GetAtt>): Result<MiotSuccess<PropertyList>> {
             reads.add(att.toList())
+            failure?.let { return Result.failure(it) }
             val properties = att.mapTo(PropertyList()) { (siid, piid) ->
-                Property(miotDevice.did, "$siid.$piid", siid, piid, values[siid to piid], 0, exeTime = 0)
+                Property(miotDevice.did, "$siid.$piid", siid, piid, values[siid to piid],
+                    if (denied == (siid to piid)) -1 else 0, exeTime = 0)
             }
             return Result.success(MiotSuccess(properties))
         }
+
+        override suspend fun onAction(siid: Int, aiid: Int, vararg input: Any): Result<Any?> =
+            Result.failure(IllegalStateException("动作执行失败"))
 
         override suspend fun onSet(att: Array<out SetAtt>): Result<Unit> = att.single().let {
             writes.add(it)

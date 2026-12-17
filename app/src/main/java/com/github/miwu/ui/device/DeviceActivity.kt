@@ -12,6 +12,8 @@ import com.github.miwu.utils.Logger
 import kndroidx.activity.ViewActivityX
 import kndroidx.extension.start
 import kndroidx.extension.toast
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import miwu.android.R
 import miwu.android.wrapper.base.ViewMiwuWrapper
@@ -19,6 +21,7 @@ import miwu.miot.model.miot.MiotDevice
 import miwu.support.MiwuWidget
 import miwu.support.generated.wrapper.WrapperRegistry
 import miwu.support.layout.MiwuWidgetLayout
+import miwu.support.manager.MiotDeviceManager.Connection
 import miwu.support.manager.MiotDeviceManager.State
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import com.github.miwu.databinding.ActivityDeviceBinding as Binding
@@ -41,13 +44,37 @@ class DeviceActivity : ViewActivityX<Binding>(Binding::inflate) {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                manager.state.collect { renderState(it) }
+                launch { manager.state.collect(::renderState) }
+                launch {
+                    manager.failures.collect {
+                        logger.warn("Device command failed", it.cause)
+                        AppR.string.device_command_failed.toast()
+                    }
+                }
+                launch {
+                    manager.connection.map { it::class }.distinctUntilChanged().collect {
+                        when (it) {
+                            Connection.Unavailable::class -> AppR.string.device_refresh_failed.toast()
+                            Connection.Degraded::class -> AppR.string.device_partial_data.toast()
+                        }
+                    }
+                }
             }
         }
         binding.retryButton.setOnClickListener { manager.init() }
         viewModel.printDeviceInfo()
         updateFavoriteButton()
         manager.init()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.manager?.resume()
+    }
+
+    override fun onStop() {
+        viewModel.manager?.pause()
+        super.onStop()
     }
 
     override fun onDestroy() {

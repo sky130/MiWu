@@ -2,7 +2,10 @@ package miwu.support.manager
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import miwu.icon.Icons
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.model.spec.SpecAtt
@@ -25,7 +28,27 @@ abstract class MiotDeviceManager {
         data class Failed(val generation: Long, val cause: Throwable) : State
     }
 
+    sealed interface Connection {
+        data object Idle : Connection
+        data object Online : Connection
+        data class Degraded(val errors: Map<Pair<Int, Int>, Throwable>) : Connection
+        data class Unavailable(val cause: Throwable) : Connection
+    }
+
+    sealed interface CommandFailure {
+        val cause: Throwable
+        data class Write(val siid: Int, val piid: Int, override val cause: Throwable) : CommandFailure
+        data class Action(val siid: Int, val aiid: Int, override val cause: Throwable) : CommandFailure
+    }
+
     abstract val state: StateFlow<State>
+    open val connection: StateFlow<Connection> = MutableStateFlow(Connection.Idle)
+    open val failures: Flow<CommandFailure> = emptyFlow()
+
+    /** 暂停属性轮询，保留页面布局和已提交的命令。 */
+    open fun pause() = Unit
+
+    open fun resume() = Unit
 
     /**
      * [MiwuWidget] 的布局容器
@@ -108,6 +131,7 @@ abstract class MiotDeviceManager {
         ): MiotDeviceManager? {
             val specType = device.specType ?: return null
             val isMockDevice = specType.startsWith(MOCK_PREFIX)
+            if (!isMockDevice && miot == null) return null
             val device =
                 if (isMockDevice) device.copy(specType = specType.substring(MOCK_PREFIX.length))
                 else device

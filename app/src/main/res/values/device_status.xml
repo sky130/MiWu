@@ -1,0 +1,5 @@
+<resources>
+    <string name="device_command_failed">设备操作失败，请重试</string>
+    <string name="device_refresh_failed">设备状态更新失败，正在重试</string>
+    <string name="device_partial_data">部分设备状态暂时不可用</string>
+</resources>

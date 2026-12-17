@@ -3,26 +3,22 @@ package miwu.support.manager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import miwu.annotation.Widgets
 import miwu.icon.Icons
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.model.miot.MiotDevice
-import miwu.miot.model.spec.SpecAtt
 import miwu.miot.provider.MiotSpecAttrProvider
-import miwu.miot.utils.runCatchingSuspend
 import miwu.support.MiwuWidget
 import miwu.support.api.Cache
 import miwu.support.generated.device.DeviceRegistry
@@ -49,38 +45,18 @@ class MiotDeviceManagerImpl internal constructor(
     private val deviceUrn: Urn = Urn.parseFrom(requireNotNull(device.specType)),
 ) : MiotDeviceManager() {
 
-    companion object {
-        private const val STALE_PROTECTION_BUFFER = 30_000L
-        private const val REFRESH_INTERVAL = 1_000L
-    }
-
     private class Batch(val generation: Long, dispatcher: CoroutineDispatcher) {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + dispatcher)
-        var loaded: Loaded? = null
+        val polling = MutableStateFlow(true)
+        var commands: CommandExecutor? = null
     }
 
-    private class Loaded(
-        val layout: MiwuWidgetLayout,
-        val holders: List<WidgetLoader.WidgetHolder>,
-        val properties: Map<Pair<Int, Int>, SpecAtt.Property>,
-        val client: MiotDeviceClient,
-    ) {
-        val values = mutableMapOf<Pair<Int, Int>, PropertyState>()
-
-        fun dispatchProperty(key: Pair<Int, Int>, value: Any) {
-            holders.forEach { it.widget.dispatchProperty(key.first, key.second, value) }
-        }
-    }
-
-    private class PropertyState {
-        var confirmed: Any? = null
-        var revision = 0L
-        var isProtected = false
-        var write: Job? = null
-    }
-
-    private val deviceSpecType = requireNotNull(device.specType)
+    private val mutableFailures = MutableSharedFlow<CommandFailure>(extraBufferCapacity = 16)
+    override val failures = mutableFailures.asSharedFlow()
+    private val mutableConnection = MutableStateFlow<Connection>(Connection.Idle)
+    override val connection = mutableConnection.asStateFlow()
+    private val specLoader = SpecLoader(device, specAttrProvider, cache)
     private val lifecycleLock = Any()
     private var activeBatch: Batch? = null
     private var generation = 0L
@@ -100,10 +76,19 @@ class MiotDeviceManagerImpl internal constructor(
         batch.scope.launch { runBatch(batch) }
     }
 
+    override fun pause() {
+        synchronized(lifecycleLock) { activeBatch?.polling?.value = false }
+    }
+
+    override fun resume() {
+        synchronized(lifecycleLock) { activeBatch?.polling?.value = true }
+    }
+
     override fun stop() {
         val previous = synchronized(lifecycleLock) {
             val batch = activeBatch
             activeBatch = null
+            mutableConnection.value = Connection.Idle
             mutableState.value = State.Idle
             batch
         }
@@ -114,7 +99,7 @@ class MiotDeviceManagerImpl internal constructor(
         var holders = emptyList<WidgetLoader.WidgetHolder>()
         var ownedClient: MiotDeviceClient? = null
         try {
-            val spec = loadSpec()
+            val spec = specLoader.load()
             val layout = MiwuWidgetLayout()
             val loader = WidgetLoader(device, this, supportedWidgets(), layout, icons, translateHelper)
             holders = loader.loadWidgets(spec)
@@ -122,37 +107,35 @@ class MiotDeviceManagerImpl internal constructor(
                 ownedClient = it
                 if (it is MockMiotDeviceClient) it.onInit()
             }
-            val properties = buildMap {
-                for (service in spec.services) {
-                    service.properties.orEmpty().forEach { put(service.iid to it.iid, it) }
+            val widgets = holders.map { it.widget }
+            val store = PropertyStore(spec, widgets)
+            val poller = PropertyPoller(dispatcher, client, device, store) { status ->
+                synchronized(lifecycleLock) {
+                    if (activeBatch === batch && batch.polling.value) mutableConnection.value = status
                 }
             }
-            val loaded = Loaded(layout, holders, properties, client)
-
-            val published = withContext(dispatcher) {
-                for (holder in loaded.holders) {
+            val commands = CommandExecutor(
+                batch.scope, dispatcher, client, device, widgets, store, poller,
+                isCurrent = { isCurrent(batch) },
+                onFailure = { if (isCurrent(batch)) mutableFailures.tryEmit(it) },
+            )
+            withContext(dispatcher) {
+                for (holder in holders) {
                     ensureActive()
                     holder.bind()
                 }
+                if (!isCurrent(batch)) return@withContext
+                callback?.onDeviceAttLoaded(spec)
                 synchronized(lifecycleLock) {
-                    if (activeBatch !== batch) return@synchronized false
-                    callback?.onDeviceAttLoaded(spec)
-                    if (activeBatch !== batch) return@synchronized false
-                    batch.loaded = loaded
-                    mutableState.value = State.Ready(batch.generation, loaded.layout)
-                    if (activeBatch === batch) callback?.onDeviceInitiated()
-                    true
+                    if (activeBatch !== batch) return@withContext
+                    batch.commands = commands
+                    mutableState.value = State.Ready(batch.generation, layout)
                 }
+                if (isCurrent(batch)) callback?.onDeviceInitiated()
             }
-            if (!published) return
-
-            batch.scope.launch {
-                while (true) {
-                    poll(batch, loaded)
-                    delay(REFRESH_INTERVAL)
-                }
+            batch.polling.collectLatest { enabled ->
+                if (enabled && isCurrent(batch)) poller.run()
             }
-            awaitCancellation()
         } catch (error: CancellationException) {
             finish(batch, State.Idle)
             throw error
@@ -172,6 +155,7 @@ class MiotDeviceManagerImpl internal constructor(
         synchronized(lifecycleLock) {
             if (activeBatch !== batch) return
             activeBatch = null
+            mutableConnection.value = Connection.Idle
             mutableState.value = state
         }
     }
@@ -182,123 +166,15 @@ class MiotDeviceManagerImpl internal constructor(
         return widgets.widgets.mapTo(mutableSetOf()) { it.java.asSubclass(MiwuWidget::class.java) }
     }
 
-    private suspend fun loadSpec(): SpecAtt {
-        val cached = cache.getSpecAtt(deviceSpecType)
-        val spec = cached ?: specAttrProvider.getSpecAtt(deviceSpecType).getOrThrow()
-        val language = cache.getLanguageMap(deviceSpecType)
-            ?: device.getSpecAttLanguageMap(specAttrProvider).getOrElse {
-                if (it is CancellationException) throw it
-                null
-            }
-        currentCoroutineContext().ensureActive()
-        if (cached == null) cache.putSpecAtt(deviceSpecType, spec)
+    private fun isCurrent(batch: Batch) = synchronized(lifecycleLock) { activeBatch === batch }
 
-        // 翻译会修改规格字段，避免两个批次同时改动缓存返回的对象。
-        return spec.copy(services = spec.services.map { service ->
-            service.copy(
-                properties = service.properties?.map { property ->
-                    property.copy(valueList = property.valueList?.map { it.copy() })
-                },
-                actions = service.actions?.map { it.copy() },
-            )
-        }).apply {
-            initVariable()
-            language?.let(::convertLanguage)
-        }
-    }
+    private val commands get() = synchronized(lifecycleLock) { activeBatch?.commands }
 
     override fun updateValue(siid: Int, piid: Int, value: Any) {
-        val key = siid to piid
-        val write = synchronized(lifecycleLock) {
-            val batch = activeBatch ?: return
-            val loaded = batch.loaded ?: return
-            val property = loaded.values.getOrPut(key, ::PropertyState)
-            val normalized = loaded.properties[key]?.normalizeValue(value) ?: value
-            val revision = ++property.revision
-            val previous = property.write
-            property.isProtected = true
-
-            // 同一属性顺序写入，只有最新请求可以撤销或解除乐观更新。
-            batch.scope.launch(start = CoroutineStart.LAZY) {
-                withContext(dispatcher) {
-                    synchronized(lifecycleLock) {
-                        if (activeBatch === batch && property.revision == revision) {
-                            loaded.dispatchProperty(key, normalized)
-                        }
-                    }
-                }
-                previous?.join()
-                ensureActive()
-                val result = runCatchingSuspend {
-                    loaded.client.set(device, arrayOf(key to normalized)).getOrThrow()
-                }
-                val protect = withContext(dispatcher) {
-                    synchronized(lifecycleLock) {
-                        if (activeBatch !== batch) return@synchronized false
-                        if (result.isSuccess) property.confirmed = normalized
-                        if (property.revision != revision) return@synchronized false
-                        property.write = null
-                        if (result.isFailure) {
-                            property.isProtected = false
-                            property.confirmed?.let { loaded.dispatchProperty(key, it) }
-                        }
-                        result.isSuccess
-                    }
-                }
-                if (protect) batch.scope.launch {
-                    delay(STALE_PROTECTION_BUFFER)
-                    synchronized(lifecycleLock) {
-                        if (property.revision == revision) property.isProtected = false
-                    }
-                }
-            }.also { property.write = it }
-        }
-        write.start()
+        commands?.update(siid, piid, value)
     }
 
     override fun doAction(siid: Int, aiid: Int, vararg input: Any) {
-        val (batch, loaded) = synchronized(lifecycleLock) {
-            val batch = activeBatch ?: return
-            batch to (batch.loaded ?: return)
-        }
-        batch.scope.launch {
-            val result = runCatchingSuspend { loaded.client.action(device, siid, aiid, *input).getOrThrow() }
-            if (result.isFailure) return@launch
-            withContext(dispatcher) {
-                synchronized(lifecycleLock) {
-                    if (activeBatch === batch) loaded.holders.forEach {
-                        it.widget.dispatchAction(siid, aiid, result.getOrNull())
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun poll(batch: Batch, loaded: Loaded) {
-        val keys = loaded.holders.flatMapTo(linkedSetOf()) { it.widget.propertyKeys() }
-        val revisions = synchronized(lifecycleLock) {
-            if (activeBatch !== batch) return
-            keys.filter { loaded.values[it]?.isProtected != true }
-                .associateWith { loaded.values[it]?.revision ?: 0L }
-        }
-        if (revisions.isEmpty()) return
-        val response = runCatchingSuspend { loaded.client.get(device, revisions.keys.toTypedArray()).getOrThrow() }
-            .getOrNull() ?: return
-        withContext(dispatcher) {
-            synchronized(lifecycleLock) {
-                if (activeBatch !== batch) return@synchronized
-                for (att in response.result) {
-                    if (att.code != 0) continue
-                    val rawValue = att.value ?: continue
-                    val key = att.siid to att.piid
-                    val revision = revisions[key] ?: continue
-                    val property = loaded.values.getOrPut(key, ::PropertyState)
-                    if (property.revision != revision) continue
-                    val value = loaded.properties[key]?.normalizeValue(rawValue) ?: rawValue
-                    property.confirmed = value
-                    loaded.dispatchProperty(key, value)
-                }
-            }
-        }
+        commands?.action(siid, aiid, input)
     }
 }

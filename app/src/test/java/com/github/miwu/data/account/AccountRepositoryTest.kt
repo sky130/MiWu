@@ -8,7 +8,9 @@ import com.github.miwu.domain.model.LoginState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -48,6 +50,68 @@ class AccountRepositoryTest {
         assertEquals(LoginState.LoggedOut, repository.loginState.value)
         assertNull(repository.currentUser)
         assertEquals(MiotUserSerializer.defaultValue, store.data.value)
+        assertEquals(1, clients.closed)
+        assertEquals(1, login.cleared)
+    }
+
+    @Test
+    fun cleanupFailureDoesNotTurnCommittedLogoutIntoFailure() = runTest {
+        val repository = repository()
+        runCurrent()
+        login.clear = { throw IOException("cookie cleanup failed") }
+
+        repository.logout().getOrThrow()
+
+        assertEquals(LoginState.LoggedOut, repository.loginState.value)
+        assertNull(repository.currentUser)
+        assertEquals(MiotUserSerializer.defaultValue, store.data.value)
+        assertEquals(1, clients.closed)
+        assertEquals(1, login.cleared)
+    }
+
+    @Test
+    fun blockedSessionCleanupIsBoundedAfterLogout() = runTest {
+        val repository = repository()
+        runCurrent()
+        login.clear = { awaitCancellation() }
+
+        repository.logout().getOrThrow()
+
+        assertEquals(LoginState.LoggedOut, repository.loginState.value)
+        assertNull(repository.currentUser)
+        assertEquals(MiotUserSerializer.defaultValue, store.data.value)
+        assertEquals(1, login.cleared)
+    }
+
+    @Test
+    fun logoutCompletesEvenWhenCallerIsCancelled() = runTest {
+        val repository = repository()
+        runCurrent()
+        val gate = CompletableDeferred<Unit>()
+        store.updateGate = gate
+
+        val job = launch { repository.logout() }
+        runCurrent()
+        job.cancel()
+        gate.complete(Unit)
+        job.join()
+
+        assertEquals(LoginState.LoggedOut, repository.loginState.value)
+        assertNull(repository.currentUser)
+        assertEquals(MiotUserSerializer.defaultValue, store.data.value)
+        assertEquals(1, clients.closed)
+        assertEquals(1, login.cleared)
+    }
+
+    @Test
+    fun repeatedLogoutIsIdempotent() = runTest {
+        val repository = repository()
+        runCurrent()
+
+        repository.logout().getOrThrow()
+        repository.logout().getOrThrow()
+
+        assertEquals(LoginState.LoggedOut, repository.loginState.value)
         assertEquals(1, clients.closed)
         assertEquals(1, login.cleared)
     }
@@ -114,9 +178,11 @@ class AccountRepositoryTest {
 
     private class Store(initial: MiotUser) : MiotUserDataStore {
         var writable = true
+        var updateGate: CompletableDeferred<Unit>? = null
         override val data = MutableStateFlow(initial)
 
         override suspend fun updateData(transform: suspend (MiotUser) -> MiotUser): MiotUser {
+            updateGate?.await()
             if (!writable) throw IOException("写入失败")
             return transform(data.value).also { data.value = it }
         }
@@ -146,10 +212,12 @@ class AccountRepositoryTest {
     private class Login : MiotLoginProvider {
         var cleared = 0
         var refreshed = 0
+        var clear: suspend () -> Unit = {}
         var refresh: suspend (MiotUser) -> Result<MiotUser> = { Result.success(it.copy(serviceToken = "new")) }
 
         override suspend fun clearSession() {
             cleared++
+            clear()
         }
 
         override suspend fun refreshServiceToken(miotUser: MiotUser): Result<MiotUser> {

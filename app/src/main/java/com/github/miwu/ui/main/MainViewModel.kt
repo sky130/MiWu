@@ -11,7 +11,10 @@ import com.github.miwu.domain.usecase.device.GetSortedDevicesUseCase
 import com.github.miwu.domain.usecase.room.GetSortedRoomsUseCase
 import com.github.miwu.domain.usecase.scene.GetHomeScenesUseCase
 import com.github.miwu.ui.common.mapFragmentState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import miwu.miot.model.miot.MiotScene
@@ -32,7 +35,10 @@ class MainViewModel(
     val home = homeRepository.currentHome
     val loginStatus = accountRepository.loginState
     private val logoutFailures = Channel<Unit>(Channel.CONFLATED)
+    private val mutableIsLoggingOut = MutableStateFlow(false)
+    private var logoutJob: Job? = null
     val logoutFailure = logoutFailures.receiveAsFlow()
+    val isLoggingOut = mutableIsLoggingOut.asStateFlow()
     val metadataHandler = metadataRepository.metadata
 
     val devices = getSortedDevices().asLiveData()
@@ -54,8 +60,15 @@ class MainViewModel(
     }
 
     fun logout() {
-        viewModelScope.launch {
-            accountRepository.logout().onFailure { logoutFailures.send(Unit) }
+        if (logoutJob?.isActive == true) return
+        logoutJob = viewModelScope.launch {
+            mutableIsLoggingOut.value = true
+            try {
+                accountRepository.logout().onFailure { logoutFailures.send(Unit) }
+            } finally {
+                mutableIsLoggingOut.value = false
+                logoutJob = null
+            }
         }
     }
 }

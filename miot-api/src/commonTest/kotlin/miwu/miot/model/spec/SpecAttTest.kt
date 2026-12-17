@@ -21,6 +21,9 @@ class SpecAttTest {
         assertEquals(1L, parsed?.step)
         assertEquals(null, property("int32", listOf(5, 10)).parsedValueRange)
         assertEquals(null, property("int32", listOf(5, 10, "1")).parsedValueRange)
+        assertEquals(null, property("int32", listOf(5, 1, 1)).parsedValueRange)
+        assertEquals(null, property("int32", listOf(5, 10, 0)).parsedValueRange)
+        assertEquals(null, property("float", listOf(0, 10, Double.NaN)).parsedValueRange)
     }
 
     @Test
@@ -30,9 +33,13 @@ class SpecAttTest {
 
         assertEquals(7, integer.normalizeValue(6.4))
         assertEquals(9, integer.normalizeValue(9.1))
+        assertEquals(5, integer.normalizeValue(0))
+        assertEquals(9, integer.normalizeValue(11))
         assertEquals(0.3, decimal.normalizeValue(0.34))
         assertEquals(0.3f, decimal.normalizeValue(0.34f))
         assertEquals(1.234, property("float", null).normalizeValue(1.234))
+        assertEquals(17.25, property("float", listOf(16.25, 30, 0.5)).normalizeValue(17.1))
+        assertEquals("unknown", property("bool", null).normalizeValue("unknown"))
     }
 
     private fun property(format: String, range: List<Any>?) = SpecAtt.Property(

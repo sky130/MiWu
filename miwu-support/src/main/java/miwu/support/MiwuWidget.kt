@@ -8,11 +8,13 @@ import miwu.support.base.BaseMiwuWidget
 import miwu.support.manager.MiotDeviceManager
 import miwu.support.translate.TranslateHelper
 import miwu.support.unit.ValueUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 
 abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     lateinit var translateHelper: TranslateHelper
     private val properties = CopyOnWriteArraySet<Pair<Int, Int>>()
+    private val propertyValues = ConcurrentHashMap<Pair<Int, Int>, Any>()
     private val actions = CopyOnWriteArraySet<Pair<Int, Int>>()
 
     @Volatile
@@ -25,6 +27,9 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
 
     private class PublishedValue<T>(val value: T)
 
+    protected val value get() = currentValue?.value
+    internal open val isActiveControl: Boolean get() = false
+
     override val siid get() = field.siid
     override val piid get() = field.piid
     override val aiid get() = field.aiid
@@ -33,9 +38,9 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     override val propertyName get() = field.propertyName
     override val description get() = field.desc
     override val serviceDescription get() = field.serviceDesc
-    override val defaultValue get() = field.defaultValue!!
-    override val valueRange get() = field.valueRange!!
-    override val valueStep get() = field.valueStep!!
+    override val defaultValue get() = checkNotNull(defaultValueOrNull) { "$propertyName 未绑定枚举值" }
+    override val valueRange get() = checkNotNull(valueRangeOrNull) { "$propertyName 没有可用范围" }
+    override val valueStep get() = checkNotNull(valueStepOrNull) { "$propertyName 没有可用步长" }
     override val valueOriginUnit get() = field.valueOriginUnit
     override val valueUnit by lazy { ValueUnit.from(field.valueOriginUnit) }
     override val valueList: List<Value> get() = this.field.valueList
@@ -114,6 +119,7 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
 
     internal fun replayValue(observer: WidgetObserver<T>) {
         currentValue?.let { observer.onUpdateValue(it.value) }
+        propertyValues.forEach { (key, value) -> observer.onUpdateValue(key.first, key.second, value) }
     }
 
     protected open fun onBoundValue(value: Any) = publishValue(value as T)
@@ -132,7 +138,10 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
         val registered = siid to piid in properties
         if (primary || registered) onPropertyChanged(siid, piid, value)
         if (primary && allowRead) onBoundValue(value)
-        if (registered) observers.forEach { it.onUpdateValue(siid, piid, value) }
+        if (registered) {
+            propertyValues[siid to piid] = value
+            observers.forEach { it.onUpdateValue(siid, piid, value) }
+        }
     }
 
     internal open fun dispatchAction(siid: Int, aiid: Int, output: Any?) {
@@ -191,6 +200,7 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
         _miotDeviceManager = null
         observers.clear()
         currentValue = null
+        propertyValues.clear()
         properties.clear()
         actions.clear()
     }

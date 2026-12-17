@@ -2,12 +2,11 @@ package miwu.widget
 
 import miwu.annotation.*
 import miwu.annotation.widget.*
-import miwu.support.MiwuWidget
 
 @Widget
 @Body
 @Bind<Property>("air-conditioner", "on")
 @Bind<Property>("air-purifier", "on")
-class SwitchButton : MiwuWidget<Boolean>() {
+class SwitchButton : SwitchControl() {
     override val icon get() = Icons.Power
 }

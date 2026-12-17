@@ -225,7 +225,9 @@ abstract class MiwuWrapper<T>(val widget: MiwuWidget<T>) : WidgetObserver<T> {
      */
     @WrapperManager
     fun continueUpdate() {
+        if (!initialized || canUpdate) return
         canUpdate = true
+        widget.replayValue(observer)
     }
 
     override fun onActionCallback(siid: Int, aiid: Int, output: Any?) {

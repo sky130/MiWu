@@ -15,9 +15,16 @@ import miwu.support.icon.Icon
 abstract class ViewMiwuWrapper<T>(val context: Context, widget: MiwuWidget<T>) :
     MiwuWrapper<T>(widget) {
     abstract val view: View
+    private val clickViews = mutableSetOf<View>()
 
     fun View.onClick(block: View.() -> Unit) {
+        clickViews.add(this)
         setOnClickListener(block)
+    }
+
+    override fun onRecycler() {
+        clickViews.forEach { it.setOnClickListener(null) }
+        clickViews.clear()
     }
 
     protected inline fun <reified VB : ViewBinding> viewBinding(crossinline inflate: (LayoutInflater) -> VB) =

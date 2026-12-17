@@ -2,7 +2,6 @@ package miwu.widget
 
 import miwu.annotation.*
 import miwu.annotation.widget.*
-import miwu.support.MiwuWidget
 
 @Widget
 @Header
@@ -10,4 +9,4 @@ import miwu.support.MiwuWidget
 @Bind<Property>("vacuum", "mode")
 @Bind<Property>("curtain", "status")
 @Bind<Property>("gas-sensor", "status")
-class StatusText : MiwuWidget<Int>()
+class StatusText : IntegerControl()

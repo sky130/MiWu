@@ -13,32 +13,23 @@ class NumberValueControllerWrapper(context: Context, widget: MiwuWidget<Number>)
     ViewMiwuWrapper<Number>(context, widget) {
 
     private val binding by viewBinding(Binding::inflate)
-    private val _valueStep = widget.valueStep.toDouble()
-    private val valurRangeFrom = widget.valueRange.from.toDouble()
-    private val valurRangeTo = widget.valueRange.to.toDouble()
-
-    private var value: Double = 0.0
-        set(value) {
-            field = value
-            binding.num.text = value.toString().removeSuffix(".0")
-        }
+    private val controller = widget as NumberValueController
 
     override val view get() = binding.root
 
     override fun onUpdateValue(value: Number) {
-        this.value = value.toDouble()
+        binding.num.text = value.toString().removeSuffix(".0")
+        binding.up.isEnabled = controller.canIncrease
+        binding.down.isEnabled = controller.canDecrease
     }
 
     override fun initWrapper() {
         binding.apply {
-            down.setOnClickListener {
-                value = value.subtract()
-                update(value)
-            }
-            up.setOnClickListener {
-                value = value.plus()
-                update(value)
-            }
+            num.text = "-"
+            down.isEnabled = false
+            up.isEnabled = false
+            down.onClick { controller.decrease() }
+            up.onClick { controller.increase() }
             unit.text = when (valueOriginUnit) {
                 ValueUnit.Celsius -> "°"
                 else -> valueUnit
@@ -46,8 +37,7 @@ class NumberValueControllerWrapper(context: Context, widget: MiwuWidget<Number>)
         }
     }
 
-    fun Double.plus() = (this + _valueStep).coerceIn(valurRangeFrom, valurRangeTo)
+    fun Double.plus() = controller.offset(this, 1)?.toDouble() ?: this
 
-    fun Double.subtract() = (this - _valueStep).coerceIn(valurRangeFrom, valurRangeTo)
-
+    fun Double.subtract() = controller.offset(this, -1)?.toDouble() ?: this
 }

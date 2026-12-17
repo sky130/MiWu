@@ -107,29 +107,18 @@ data class SpecAtt(
             else -> value
         }
 
-        private fun normalizeInteger(value: Double): Double {
-            val range = parsedValueRange
-            val normalized = range?.let { rangeValue ->
-                val min = rangeValue.min.toDouble()
-                val step = rangeValue.step.toDouble()
-                if (min.isFinite() && step.isFinite() && step != 0.0) {
-                    round((value - min) / step) * step + min
-                } else {
-                    value
-                }
-            } ?: value
-            return normalized
-        }
+        private fun normalizeInteger(value: Double): Double = parsedValueRange?.align(value) ?: value
 
         private fun normalizeFloat(value: Double, original: Any): Any {
-            val step = parsedValueRange?.step
+            val range = parsedValueRange
                 ?: return if (original is Float) value.toFloat() else value
-            val precision = step.decimalPlaces()
+            val aligned = range.align(value)
+            val precision = maxOf(range.min.decimalPlaces(), range.step.decimalPlaces())
             val factor = 10.0.pow(precision.toDouble())
             val normalized = if (factor.isFinite() && factor > 0.0) {
-                round(value * factor) / factor
+                round(aligned * factor) / factor
             } else {
-                value
+                aligned
             }
             return if (original is Float) normalized.toFloat() else normalized
         }
@@ -140,9 +129,10 @@ data class SpecAtt(
             else -> null
         }
 
-        private fun Any.toMiotBoolean(): Boolean = when (this) {
-            true, 1, "True", "true", "1" -> true
-            else -> false
+        private fun Any.toMiotBoolean(): Any = when (this) {
+            true, 1, 1L, "True", "true", "1" -> true
+            false, 0, 0L, "False", "false", "0" -> false
+            else -> this
         }
 
         private fun Number.decimalPlaces(): Int {
@@ -174,6 +164,16 @@ data class SpecAtt(
             val max: Number,
             val step: Number,
         ) {
+            internal fun align(value: Double): Double {
+                val start = min.toDouble()
+                val end = max.toDouble()
+                val increment = step.toDouble()
+                val count = round((value.coerceIn(start, end) - start) / increment)
+                val aligned = start + count * increment
+                // 上限不一定正好落在步长上。
+                return if (aligned > end + DECIMAL_TOLERANCE) start + (count - 1) * increment else aligned
+            }
+
             companion object {
                 /** Returns null for malformed or non-numeric range literals. */
                 fun from(raw: List<Any>): ValueRange? {
@@ -181,6 +181,8 @@ data class SpecAtt(
                     val min = raw[MIN_INDEX] as? Number ?: return null
                     val max = raw[MAX_INDEX] as? Number ?: return null
                     val step = raw[STEP_INDEX] as? Number ?: return null
+                    if (!min.toDouble().isFinite() || !max.toDouble().isFinite() || !step.toDouble().isFinite()) return null
+                    if (min.toDouble() > max.toDouble() || step.toDouble() <= 0.0) return null
                     return ValueRange(min, max, step)
                 }
 

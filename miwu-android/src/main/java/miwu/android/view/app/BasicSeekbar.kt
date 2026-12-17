@@ -1,6 +1,7 @@
 package miwu.android.view.app
 
 import android.content.Context
+import android.os.Build
 import android.util.AttributeSet
 import androidx.appcompat.widget.AppCompatSeekBar
 
@@ -11,21 +12,30 @@ open class BasicSeekbar(
     context: Context,
     attr: AttributeSet,
 ) : AppCompatSeekBar(context, attr) {
-    private var minProgress: Int = 0
-    private var maxProgress: Int = 100
+    private var offset = 0
+    internal val span get() = if (Build.VERSION.SDK_INT >= 26) max - min else max
+
+    internal fun setRange(from: Int, to: Int) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            super.setMax(to)
+            super.setMin(from)
+        } else {
+            offset = from
+            super.setMax(to - from)
+        }
+    }
 
     override fun setMin(min: Int) {
-        minProgress = min
+        if (Build.VERSION.SDK_INT >= 26) super.setMin(min) else offset = min
     }
 
     override fun setMax(max: Int) {
-        maxProgress = max
+        super.setMax(max - offset)
     }
 
-    override fun getProgress(): Int =
-        ((super.getProgress().toFloat() / 100f) * (maxProgress - minProgress) + minProgress).toInt()
+    override fun getProgress(): Int = super.getProgress() + offset
 
     override fun setProgress(progress: Int) {
-        super.setProgress(((progress.toFloat() - minProgress) / (maxProgress - minProgress) * 100f).toInt())
+        super.setProgress(progress - offset)
     }
 }

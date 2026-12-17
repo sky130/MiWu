@@ -33,6 +33,7 @@ abstract class MiwuLayoutWrapper<T>(context: Context, widget: MiwuWidget<T>) :
     override fun onUpdateValue(value: T) = Unit
 
     override fun onRecycler() {
+        super.onRecycler()
         childWrappers.forEach { it.recycler() }
         childWrappers.clear()
         binding.root.clear()

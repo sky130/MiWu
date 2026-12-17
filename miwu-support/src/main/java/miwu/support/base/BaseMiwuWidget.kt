@@ -136,6 +136,16 @@ abstract class BaseMiwuWidget<T>() : Widget {
      */
     abstract val valueStep: T
 
+    val defaultValueOrNull get() = this.field.defaultValue
+    val valueRangeOrNull get() = this.field.valueRange
+    val valueStepOrNull get() = this.field.valueStep
+
+    internal open fun accepts(property: SpecProperty): Boolean = true
+
+    internal open fun bindRange(range: SpecAtt.Property.ValueRange) {
+        field.setValueRange(range.min, range.max, range.step)
+    }
+
     /**
      * `value` 的计量单位，可用于直接展示，如 `°C`
      *
@@ -270,6 +280,7 @@ abstract class BaseMiwuWidget<T>() : Widget {
         var deviceType: String = ""
     ) {
         lateinit var miotSpecAtt: SpecAtt
+        var boundProperty: SpecProperty? = null
         lateinit var icons: Icons
 
         val isSpecAttInitialized get() = ::miotSpecAtt.isInitialized

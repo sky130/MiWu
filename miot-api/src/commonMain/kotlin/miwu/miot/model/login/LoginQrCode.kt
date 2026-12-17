@@ -18,19 +18,22 @@ data class LoginQrCode(
 ) {
     fun toQrCode(): QrCode? {
         if (code != 0) return null
-        val endpoint = loginUrl?.takeIf(String::isNotBlank) ?: return null
-        // `lp` is the value used by the Mi Home scanner. A few Passport
-        // deployments only return `qr`, which is still a valid scan URL.
-        val data = lp?.takeIf(String::isNotBlank)
-            ?: qr?.takeIf(String::isNotBlank)
-            ?: return null
-        return QrCode(data = data, loginUrl = endpoint)
+        // Passport 的 loginUrl 才是二维码内容；lp 是等待扫码结果的长轮询接口。
+        // `qr` 是二维码图片资源地址，不是可扫描内容。
+        val content = loginUrl?.takeIf(String::isNotBlank) ?: return null
+        val pollUrl = lp?.takeIf(String::isNotBlank) ?: return null
+        return QrCode(
+            content = content,
+            pollUrl = pollUrl,
+            timeoutSeconds = timeout?.takeIf { it > 0 },
+        )
     }
 
     @Serializable
     data class QrCode(
-        val data: String, // 二维码数据
-        val loginUrl: String // 登录接口
+        val content: String,
+        val pollUrl: String,
+        val timeoutSeconds: Int? = null,
     )
 }
 

@@ -1,6 +1,5 @@
 package com.github.miwu.domain.usecase.account
 
-import miwu.dispatchers.IoDispatcher
 import com.github.miwu.domain.repository.AccountRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -9,6 +8,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import miwu.dispatchers.IoDispatcher
+import miwu.miot.common.QR_LOGIN_WAIT_TIMEOUT_MILLIS
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.exception.MiotConnectionException
 import miwu.miot.exception.MiotTimeoutException
@@ -41,14 +42,22 @@ class LoginUseCase(
                 "Generate login QR code failed: " +
                     (response.description.ifBlank { response.desc.ifBlank { "invalid response" } }),
             )
-            QrCodeData(qrCode.data, qrCode.loginUrl)
+            QrCodeData(
+                content = qrCode.content,
+                pollUrl = qrCode.pollUrl,
+                waitTimeoutMillis = qrCode.timeoutSeconds?.times(1_000L)
+                    ?: QR_LOGIN_WAIT_TIMEOUT_MILLIS,
+            )
         }
     }
 
-    suspend fun loginByQrCode(loginUrl: String): Result<MiotUser> = withContext(ioDispatcher) {
+    suspend fun loginByQrCode(
+        pollUrl: String,
+        waitTimeoutMillis: Long = QR_LOGIN_WAIT_TIMEOUT_MILLIS,
+    ): Result<MiotUser> = withContext(ioDispatcher) {
         // 只限制本次扫码等待，收到凭证后允许正常完成本地保存。
-        val result = withTimeoutOrNull(QR_WAIT_MILLIS) {
-            loginProvider.loginByQrCode(loginUrl).rethrowCancellation()
+        val result = withTimeoutOrNull(waitTimeoutMillis) {
+            loginProvider.loginByQrCode(pollUrl).rethrowCancellation()
         } ?: return@withContext Result.failure(QrWaitTimeout())
         result.saveAuthenticatedUser()
     }
@@ -70,12 +79,9 @@ class LoginUseCase(
 
     class QrWaitTimeout : Exception()
 
-    class QrCodeData(
-        val data: String,
-        val loginUrl: String,
+    data class QrCodeData(
+        val content: String,
+        val pollUrl: String,
+        val waitTimeoutMillis: Long,
     )
-
-    private companion object {
-        const val QR_WAIT_MILLIS = 5 * 60 * 1_000L
-    }
 }

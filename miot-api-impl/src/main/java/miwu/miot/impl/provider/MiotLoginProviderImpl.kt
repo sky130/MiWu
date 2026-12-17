@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineDispatcher
 import miwu.dispatchers.IoDispatcher
+import miwu.miot.common.LOGIN_LONG_POLL_TIMEOUT_MILLIS
 import miwu.miot.common.MIOT_SID
 import miwu.miot.common.MI_HOME_USER_AGENT
 import miwu.miot.common.QRCODE_GENERATE_URL
@@ -59,7 +60,10 @@ class MiotLoginProviderImpl(
     private val miotLoginClient = OkHttpClient {
         userAgent(MI_HOME_USER_AGENT)
         cookieJar(cookieJar)
-        readTimeout(5, TimeUnit.MINUTES)
+        connectTimeout(30, TimeUnit.SECONDS)
+        writeTimeout(30, TimeUnit.SECONDS)
+        // 长轮询读超时留出余量，确保应用层扫码 timeout 先生效。
+        readTimeout(LOGIN_LONG_POLL_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
     }
 
     override suspend fun login(user: String, pwd: String): Result<MiotUser> =
@@ -86,17 +90,17 @@ class MiotLoginProviderImpl(
             }
         }
 
-    override suspend fun loginByQrCode(loginUrl: String): Result<MiotUser> =
-        sessionMutex.withLock { executeQrLogin(loginUrl) }
+    override suspend fun loginByQrCode(pollUrl: String): Result<MiotUser> =
+        sessionMutex.withLock { executeQrLogin(pollUrl) }
 
     override suspend fun loginByQrCode(
-        loginUrl: String,
+        pollUrl: String,
         onSuccess: suspend CoroutineScope.(MiotUser) -> Unit,
         onTimeout: suspend CoroutineScope.() -> Unit,
         onFailure: suspend CoroutineScope.(Throwable?) -> Unit,
         context: CoroutineContext
     ): Unit = withContext(ioDispatcher) {
-        val result = sessionMutex.withLock { executeQrLogin(loginUrl) }
+        val result = sessionMutex.withLock { executeQrLogin(pollUrl) }
         result.fold(
             onSuccess = { user -> withContext(context) { onSuccess(user) } },
             onFailure = { error ->
@@ -143,23 +147,27 @@ class MiotLoginProviderImpl(
 
     override suspend fun clearSession() = sessionMutex.withLock { cookieJar.clear() }
 
-    private suspend fun executeQrLogin(loginUrl: String): Result<MiotUser> =
+    private suspend fun executeQrLogin(pollUrl: String): Result<MiotUser> =
         runCatchingSuspend {
-            cookieJar.clear()
-            get<String>(loginUrl)
-                .getOrThrow()
-                .removePrefix()
-                .parseLogin()
-                .also {
-                    val (location, securityToken) = getServiceData().getOrThrow()
-                    it.location = location
-                    it.ssecurity = securityToken
-                }
-                .execute()
-                .getOrThrow()
+            val login = requestQrLogin(pollUrl).getOrThrow()
+            val (location, securityToken) = getServiceData().getOrThrow()
+            login.location = location
+            login.ssecurity = securityToken
+            login.execute().getOrThrow()
         }
 
+    private suspend fun requestQrLogin(pollUrl: String): Result<Login> =
+        miotLoginClient.request(pollUrl, dispatcher = ioDispatcher) { response ->
+            cookieJar.saveAccountCookies(response)
+            response.body.string().removePrefix().parseLogin()
+        }.recoverCatching { throw it.asLoginException() }
+
     private suspend fun Login.execute(): Result<MiotUser> = runCatchingSuspend {
+        if (userId <= 0 || cUserId.isBlank() || passToken.isBlank() ||
+            location.isBlank() || ssecurity.isBlank()
+        ) {
+            throw MiotAuthException.tokenMissing()
+        }
         val serviceToken = getServiceToken(location).getOrThrow()
         MiotUser(
             userId.toString(),
@@ -235,6 +243,26 @@ class MiotLoginProviderImpl(
             return storage.filter { it.matches(url) }
         }
 
+        fun saveAccountCookies(response: Response) {
+            val targetUrl = SERVICE_LOGIN_URL.toHttpUrl()
+            val cookies = response.findSetCookies()
+                .filter { it.name in LOGIN_ACCOUNT_COOKIES }
+                .map { cookie ->
+                    Cookie.Builder()
+                        .name(cookie.name)
+                        .value(cookie.value)
+                        .hostOnlyDomain(targetUrl.host)
+                        .path("/")
+                        .apply {
+                            if (cookie.expiresAt != Long.MAX_VALUE) expiresAt(cookie.expiresAt)
+                            if (cookie.secure) secure()
+                            if (cookie.httpOnly) httpOnly()
+                        }
+                        .build()
+                }
+            saveFromResponse(targetUrl, cookies)
+        }
+
         @Synchronized
         fun clear() = storage.clear()
     }
@@ -260,7 +288,11 @@ internal fun buildLoginQrCodeUrl(nowMillis: Long): String =
         .build()
         .toString()
 
-internal fun Response.findSetCookie(name: String): Cookie? =
+private val LOGIN_ACCOUNT_COOKIES = setOf("userId", "cUserId", "passToken")
+
+internal fun Response.findSetCookies(): List<Cookie> =
     headers.values("Set-Cookie")
         .mapNotNull { Cookie.parse(request.url, it) }
-        .firstOrNull { it.name == name }
+
+internal fun Response.findSetCookie(name: String): Cookie? =
+    findSetCookies().firstOrNull { it.name == name }

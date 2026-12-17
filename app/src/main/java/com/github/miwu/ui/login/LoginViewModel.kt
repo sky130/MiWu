@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import miwu.miot.exception.MiotNetworkException
+import miwu.miot.exception.MiotTimeoutException
 import org.koin.core.annotation.KoinViewModel
 
 @KoinViewModel
@@ -69,8 +70,11 @@ class LoginViewModel(
             try {
                 if (qr) {
                     val code = loginUseCase.generateQrCode().getOrThrow()
-                    mutableUiState.value = LoginUiState(qr = QrState.Waiting(code.data))
-                    loginUseCase.loginByQrCode(code.loginUrl).getOrThrow()
+                    mutableUiState.value = LoginUiState(qr = QrState.Waiting(code.content))
+                    loginUseCase.loginByQrCode(
+                        pollUrl = code.pollUrl,
+                        waitTimeoutMillis = code.waitTimeoutMillis,
+                    ).getOrThrow()
                 } else {
                     loginUseCase.loginByPassword(user.value, password.value).getOrThrow()
                 }
@@ -84,6 +88,7 @@ class LoginViewModel(
                 logger.warn("Login failed: {}", e.javaClass.simpleName)
                 val reason = when (e) {
                     is LoginUseCase.QrWaitTimeout -> Failure.Timeout
+                    is MiotTimeoutException -> if (qr) Failure.Timeout else Failure.Network
                     is MiotNetworkException -> Failure.Network
                     else -> Failure.Other
                 }

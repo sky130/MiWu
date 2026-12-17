@@ -12,6 +12,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -19,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.exception.MiotConnectionException
+import miwu.miot.exception.MiotTimeoutException
 import miwu.miot.model.MiotUser
 import miwu.miot.model.login.LoginQrCode
 import miwu.miot.provider.MiotLoginProvider
@@ -45,6 +47,8 @@ class LoginViewModelTest {
     fun returningToPageKeepsCodeAndSwitchingModeCancelsPoll() = runTest(dispatcher) {
         val vm = LoginViewModel(LoginUseCase(provider, UnusedAccount, dispatcher))
         runCurrent()
+        assertEquals("scan", (vm.uiState.first().qr as QrState.Waiting).data)
+        assertEquals("poll", provider.pollUrl)
         repeat(2) { assertTrue(vm.uiState.first().qr is QrState.Waiting) }
         assertEquals(1, provider.generated)
         vm.changeDisplayMode()
@@ -72,6 +76,29 @@ class LoginViewModelTest {
     }
 
     @Test
+    fun usesServerTimeoutForQrPolling() = runTest(dispatcher) {
+        provider.timeoutSeconds = 2
+        val vm = LoginViewModel(LoginUseCase(provider, UnusedAccount, dispatcher))
+        runCurrent()
+        assertEquals("scan", (vm.uiState.value.qr as QrState.Waiting).data)
+        assertEquals("poll", provider.pollUrl)
+        advanceTimeBy(1_999)
+        runCurrent()
+        assertTrue(vm.uiState.value.qr is QrState.Waiting)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(QrState.Failed(Failure.Timeout), vm.uiState.value.qr)
+    }
+
+    @Test
+    fun transportTimeoutIsShownAsQrTimeout() = runTest(dispatcher) {
+        provider.pollFailure = MiotTimeoutException("Login")
+        val vm = LoginViewModel(LoginUseCase(provider, UnusedAccount, dispatcher))
+        advanceUntilIdle()
+        assertEquals(QrState.Failed(Failure.Timeout), vm.uiState.value.qr)
+    }
+
+    @Test
     fun businessFailureDoesNotRegenerateQrCode() = runTest(dispatcher) {
         provider.failure = MiotBusinessException(-42, "rejected")
         val vm = LoginViewModel(LoginUseCase(provider, UnusedAccount, dispatcher))
@@ -84,23 +111,37 @@ class LoginViewModelTest {
         var generated = 0
         var cancelled = 0
         var failure: Throwable? = null
+        var pollFailure: Throwable? = null
+        var timeoutSeconds: Int? = null
+        var pollUrl: String? = null
 
         override suspend fun generateLoginQrCode(): Result<LoginQrCode> {
             generated++
             failure?.let { return Result.failure(it) }
-            return Result.success(LoginQrCode(code = 0, qr = "scan", loginUrl = "poll"))
+            return Result.success(
+                LoginQrCode(
+                    code = 0,
+                    loginUrl = "scan",
+                    lp = "poll",
+                    timeout = timeoutSeconds,
+                )
+            )
         }
 
-        override suspend fun loginByQrCode(loginUrl: String): Result<MiotUser> = try {
-            awaitCancellation()
-        } finally {
-            cancelled++
+        override suspend fun loginByQrCode(pollUrl: String): Result<MiotUser> {
+            this.pollUrl = pollUrl
+            pollFailure?.let { return Result.failure(it) }
+            return try {
+                awaitCancellation()
+            } finally {
+                cancelled++
+            }
         }
 
         override suspend fun login(user: String, pwd: String) = error("未预期账号登录")
         override suspend fun refreshServiceToken(miotUser: MiotUser) = error("未预期刷新令牌")
         override suspend fun loginByQrCode(
-            loginUrl: String,
+            pollUrl: String,
             onSuccess: suspend CoroutineScope.(MiotUser) -> Unit,
             onTimeout: suspend CoroutineScope.() -> Unit,
             onFailure: suspend CoroutineScope.(Throwable?) -> Unit,

@@ -8,6 +8,7 @@ import kotlinx.coroutines.withTimeout
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.exception.MiotHttpException
 import miwu.miot.impl.provider.MiotLoginProviderImpl
+import miwu.miot.impl.provider.parseLogin
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -17,6 +18,17 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class MiotLoginProviderTest {
+    @Test
+    fun qrLoginAcceptsMinimalUserFields() {
+        val login = """
+            {"code":0,"userId":9007199254740993,"cUserId":"client","passToken":"pass"}
+        """.trimIndent().parseLogin()
+
+        assertEquals(9007199254740993L, login.userId)
+        assertEquals("client", login.cUserId)
+        assertEquals("pass", login.passToken)
+    }
+
     @Test
     fun cancellingLongPollReleasesSessionAndPreservesNextLoginError() = runBlocking {
         MockWebServer().use { server ->

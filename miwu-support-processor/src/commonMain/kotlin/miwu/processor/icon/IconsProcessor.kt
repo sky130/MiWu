@@ -17,6 +17,8 @@ class IconsProcessor(
     override fun onProcess(resolver: Resolver): List<KSAnnotated> {
         if (options["miwu.icon.enabled"] == "false") return emptyList()
         val filePath = options["miwu.icon.filePath"] ?: return emptyList()
+        val icons = resolver.getKSNameFromString("$GENERATED_PACKAGE.$INTERFACE_NAME")
+        if (resolver.getClassDeclarationByName(icons)?.origin == Origin.KOTLIN_LIB) return emptyList()
         val iconNames = loadIconNames(filePath) ?: return emptyList()
         val processedIcons = processIconNames(iconNames)
         generateIconsInterface(processedIcons)

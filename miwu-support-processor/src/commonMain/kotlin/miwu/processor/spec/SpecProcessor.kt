@@ -4,6 +4,7 @@ import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSAnnotated
+import com.google.devtools.ksp.symbol.Origin
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.PropertySpec
@@ -22,10 +23,13 @@ class SpecProcessor(
     private val codeGenerator: CodeGenerator,
     private val logger: KSPLogger
 ) : MiwuProcessor() {
-    private val provider: MiotSpecAttrProvider = MiotSpecAttrProviderImpl(Dispatchers.IO)
+    private val provider: MiotSpecAttrProvider by lazy { MiotSpecAttrProviderImpl(Dispatchers.IO) }
 
     override fun onProcess(resolver: Resolver): List<KSAnnotated> {
         if (options["miwu.spec.enabled"] != "true") return emptyList()
+        // 测试编译直接使用主模块已生成的规格。
+        val spec = resolver.getKSNameFromString("$PACKAGE_NAME.MiotSpec")
+        if (resolver.getClassDeclarationByName(spec)?.origin == Origin.KOTLIN_LIB) return emptyList()
         runBlocking {
             val nestedTypes = mutableListOf<TypeSpec>()
             SPEC_TYPES.forEach { specType ->
@@ -69,7 +73,7 @@ class SpecProcessor(
                 SpecType.PROPERTY -> provider.getProperties()
             }.getOrThrow().toNameList()
         } catch (e: Exception) {
-            logger.error("Failed to fetch ${specType.typeName} items from SpecProvider")
+            logger.error("获取 ${specType.typeName} 规格失败：${e::class.simpleName}")
             emptyList()
         }
     }

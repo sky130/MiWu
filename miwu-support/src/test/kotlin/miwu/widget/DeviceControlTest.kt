@@ -1,0 +1,145 @@
+package miwu.widget
+
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.flow.MutableStateFlow
+import miwu.icon.Icons
+import miwu.icon.NoneIcon
+import miwu.miot.model.spec.SpecAtt
+import miwu.support.MiwuWidget
+import miwu.support.api.WidgetObserver
+import miwu.support.layout.MiwuWidgetLayout
+import miwu.support.manager.MiotDeviceManager
+import miwu.support.manager.WidgetLoader
+import miwu.support.mock.MockMiotDevice
+import miwu.support.translate.TranslateHelper
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DeviceControlTest {
+    private val manager = RecordingManager()
+
+    @Test
+    fun fanOnlyWritesOnExplicitChangesAndSkipsMissingLevels() {
+        val levels = property("fan-level", 2, 5 to "High", 1 to "Low", 3 to "Medium")
+        val controller = load(service("fan", 7, listOf(levels))).single() as FanLevelController
+        controller.increase()
+        controller.dispatchProperty(7, 2, 1)
+        assertEquals(1, controller.replayed())
+        assertEquals(5, controller.maxLevel)
+        controller.decrease()
+        assertTrue(manager.writes.isEmpty())
+        controller.increase()
+        controller.dispatchProperty(7, 2, 5)
+        controller.increase()
+        controller.decrease()
+        assertEquals(listOf(Triple(7, 2, 3), Triple(7, 2, 3)), manager.writes)
+    }
+
+    @Test
+    fun fanHonorsRangeStepAndReadOnlyLevels() {
+        val level = property("fan-level", 2).copy(valueList = null, valueRange = listOf(10, 50, 10))
+        val readOnly = level.copy(iid = 6, access = listOf("read"))
+        val (first, second) = load(service("fan", 2, listOf(level, readOnly))).filterIsInstance<FanLevelController>()
+        first.dispatchProperty(2, 2, 40)
+        second.dispatchProperty(2, 6, 40)
+        first.increase()
+        second.decrease()
+        assertFalse(second.canDecrease)
+        assertEquals(listOf(Triple(2, 2, 50)), manager.writes)
+    }
+
+    @Test
+    fun vacuumActionsShareStatusWithoutReadingSuctionModeOrSendingCommandsOnReplay() {
+        val status = property("status", 1, 5 to "Go Charging", 7 to "Sweeping")
+        val mode = property("mode", 2, 7 to "Silent")
+        val (sweep, charge) = load(
+            service("vacuum", 4, listOf(mode, status), "start-sweep"),
+            service("battery", 6, emptyList(), "start-charge"),
+        ).filterIsInstance<VacuumButton>()
+        for (button in listOf(sweep, charge)) {
+            assertEquals(setOf(4 to 1), button.propertyKeys())
+            button.dispatchProperty(4, 1, 7)
+            button.dispatchProperty(4, 2, 5)
+        }
+        assertEquals(true, sweep.replayed())
+        assertEquals(false, charge.replayed())
+        charge.dispatchProperty(4, 1, 5)
+        assertEquals(true, charge.replayed())
+        assertTrue(manager.actions.isEmpty())
+        charge.click()
+        assertEquals(listOf(6 to 1), manager.actions)
+    }
+
+    @Test
+    fun vacuumOnlyUsesModeWhenItDescribesActivity() {
+        val mode = property("mode", 3, 4 to "Mopping")
+        val button = load(service("vacuum", 2, listOf(mode), "start-sweep")).single() as VacuumButton
+        assertEquals(setOf(2 to 3), button.propertyKeys())
+        button.dispatchProperty(2, 3, 4)
+        assertEquals(true, button.replayed())
+        val suction = property("mode", 3, 4 to "Silent")
+        val other = load(service("vacuum", 2, listOf(suction), "start-sweep")).single()
+        assertTrue(other.propertyKeys().isEmpty())
+    }
+
+    private fun <T> MiwuWidget<T>.replayed(): T? {
+        var replayed: T? = null
+        replayValue(object : WidgetObserver<T> {
+            override fun onUpdateValue(value: T) {
+                replayed = value
+            }
+        })
+        return replayed
+    }
+
+    private fun load(vararg services: SpecAtt.Service): List<MiwuWidget<*>> {
+        val type = "urn:miot-spec-v2:device:${services.first().name}:0000A000:test-1:1"
+        val device = MockMiotDevice("test", "test", "test", type).copy(specType = type)
+        val icons = Proxy.newProxyInstance(Icons::class.java.classLoader, arrayOf(Icons::class.java)) { _, _, _ ->
+            NoneIcon
+        } as Icons
+        val translator = object : TranslateHelper {
+            override fun translate(origin: String) = origin
+        }
+        val loader = WidgetLoader(device, manager, setOf(FanController::class.java, VacuumButton::class.java),
+            manager.layout, icons, translator)
+        return loader.loadWidgets(SpecAtt("test", services.toList(), type)).map {
+            it.bind()
+            it.widget
+        }
+    }
+
+    private fun property(name: String, id: Int, vararg values: Pair<Int, String>) = SpecAtt.Property(
+        access = listOf("read", "write"), description = name, format = "uint8", iid = id,
+        type = "urn:miot-spec-v2:property:$name:00000001",
+        valueList = values.map { (number, description) -> SpecAtt.Property.Value(description, number) },
+    )
+
+    private fun service(name: String, id: Int, properties: List<SpecAtt.Property>, action: String? = null) =
+        SpecAtt.Service(
+            description = name, iid = id, properties = properties, type = "urn:miot-spec-v2:service:$name:00007800",
+            actions = action?.let {
+                listOf(SpecAtt.Action(it, 1, emptyList(), emptyList(), "urn:miot-spec-v2:action:$it:00002800"))
+            },
+        )
+
+    private class RecordingManager : MiotDeviceManager() {
+        override val state = MutableStateFlow<State>(State.Idle)
+        override val layout = MiwuWidgetLayout()
+        val writes = mutableListOf<Triple<Int, Int, Any>>()
+        val actions = mutableListOf<Pair<Int, Int>>()
+
+        override fun init() = Unit
+        override fun stop() = Unit
+
+        override fun updateValue(siid: Int, piid: Int, value: Any) {
+            writes.add(Triple(siid, piid, value))
+        }
+
+        override fun doAction(siid: Int, aiid: Int, vararg input: Any) {
+            actions.add(siid to aiid)
+        }
+    }
+}

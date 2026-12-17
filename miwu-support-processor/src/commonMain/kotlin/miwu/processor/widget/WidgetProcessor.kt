@@ -45,6 +45,7 @@ internal class WidgetProcessor(
             .forEach { logger.error("@LayoutChild 只能用于标记了 @Widget 的 MiwuLayout", it) }
         if (widgets.isEmpty()) return
 
+        val nested = mutableMapOf<ClassName, MutableSet<ClassName>>()
         val bindings = CodeBlock.builder().add("mapOf(\n").indent()
         for (layout in widgets) {
             val annotations = layout.annotations.toList()
@@ -85,14 +86,24 @@ internal class WidgetProcessor(
                     logger.error("子组件名称重复：$name", child)
                     continue
                 }
-                if (widget == null || !widget.hasSupertype(MiwuWidget) || widget.hasSupertype(MIWU_LAYOUT) ||
+                if (widget == null || !widget.hasSupertype(MiwuWidget) ||
                     widget.qualifiedName?.asString() == MiwuWidget.canonicalName ||
                     widget.qualifiedName?.asString() == MIWU_LAYOUT.canonicalName ||
                     widget.annotations.none { it.isAnnotation(Widget::class) } ||
                     widget.annotations.any { it.isAnnotation(ValueList::class) }
                 ) {
-                    logger.error("子组件必须是单实例的普通 @Widget（不能使用 MiwuLayout 或 @ValueList）", child)
+                    logger.error("子组件必须是单实例 @Widget，不能使用 @ValueList", child)
                     continue
+                }
+                if (widget.hasSupertype(MIWU_LAYOUT)) {
+                    val childAnchor = widget.annotations.extractBindings(ANNOTATION_BIND).singleOrNull()
+                    if (childAnchor == null || childAnchor.type.name != kind ||
+                        childAnchor.service != service || childAnchor.item != item
+                    ) {
+                        logger.error("子布局 $name 的主绑定与 @LayoutChild 不一致", child)
+                        continue
+                    }
+                    nested.getOrPut(layout.toClassName(), ::mutableSetOf).add(widget.toClassName())
                 }
                 bindings.add(
                     "%T(%S, %S, %S, %T.%L, ::%T),\n",
@@ -102,6 +113,20 @@ internal class WidgetProcessor(
             bindings.unindent().add("),\n")
         }
         bindings.unindent().add(")")
+
+        val checked = mutableSetOf<ClassName>()
+        val path = linkedSetOf<ClassName>()
+        fun checkLayout(layout: ClassName) {
+            if (layout in checked) return
+            if (!path.add(layout)) {
+                logger.error("布局子组件循环引用：${(path.toList() + layout).joinToString(" → ") { it.simpleName }}")
+                return
+            }
+            nested[layout].orEmpty().forEach(::checkLayout)
+            path.remove(layout)
+            checked.add(layout)
+        }
+        nested.keys.forEach(::checkLayout)
 
         val parent = KClass::class.asTypeName().parameterizedBy(
             WildcardTypeName.producerOf(MIWU_LAYOUT.parameterizedBy(STAR))

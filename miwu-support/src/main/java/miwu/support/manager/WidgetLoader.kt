@@ -16,6 +16,7 @@ import miwu.support.MiwuWidget
 import miwu.support.generated.widget.ActionRegistry
 import miwu.support.generated.widget.LayoutRegistry
 import miwu.support.generated.widget.PropertyRegistry
+import miwu.support.layout.LayoutChildBinding
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.layout.MiwuWidgetLayout.Region
 import miwu.support.translate.TranslateHelper
@@ -104,24 +105,36 @@ class WidgetLoader(
         return WidgetHolder(widget)
     }
 
-    private fun attachChildren(parent: MiwuLayout<*>, anchor: SpecAtt.Service, specAtt: SpecAtt) {
-        for (binding in LayoutRegistry.children[parent::class].orEmpty()) {
-            // 同名服务也可能有多个实例，子组件应跟随父组件所在的实例。
+    internal fun attachChildren(
+        parent: MiwuLayout<*>,
+        anchor: SpecAtt.Service,
+        specAtt: SpecAtt,
+        bindings: Map<KClass<out MiwuLayout<*>>, List<LayoutChildBinding>> = LayoutRegistry.children,
+        ancestors: Set<KClass<*>> = emptySet(),
+    ) {
+        check(parent::class !in ancestors) { "布局子组件循环引用：${parent::class.simpleName}" }
+        for (binding in bindings[parent::class].orEmpty()) {
+            // 同名服务跟随父级实例，跨服务绑定只接受唯一匹配。
             val services = if (anchor.name == binding.service) listOf(anchor)
                 else specAtt.services.filter { it.name == binding.service }
-            val child = when (binding.kind) {
+            val (service, child) = when (binding.kind) {
                 LayoutBindingKind.PROPERTY -> {
-                    val (service, property) = services.mapNotNull { service ->
-                        service.properties?.firstOrNull { it.name == binding.item }?.let { service to it }
+                    val (service, property) = services.flatMap { service ->
+                        service.properties.orEmpty().filter { it.name == binding.item }.map { service to it }
                     }.singleOrNull() ?: continue
-                    binding.create().takeIf { configureProperty(it, service, property, specAtt) } ?: continue
+                    val widget = binding.create()
+                    if (!configureProperty(widget, service, property, specAtt)) continue
+                    service to widget
                 }
                 LayoutBindingKind.ACTION -> {
-                    val (service, action) = services.mapNotNull { service ->
-                        service.actions?.firstOrNull { it.name == binding.item }?.let { service to it }
+                    val (service, action) = services.flatMap { service ->
+                        service.actions.orEmpty().filter { it.name == binding.item }.map { service to it }
                     }.singleOrNull() ?: continue
-                    binding.create().also { configureAction(it, service, action, specAtt) }
+                    service to binding.create().also { configureAction(it, service, action, specAtt) }
                 }
+            }
+            if (child is MiwuLayout<*>) {
+                attachChildren(child, service, specAtt, bindings, ancestors + parent::class)
             }
             parent.attachChild(binding.name, child)
         }

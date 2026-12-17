@@ -10,5 +10,5 @@ interface AccountRepository {
 
     suspend fun saveUser(user: MiotUser): MiotUser
 
-    suspend fun logout()
+    suspend fun logout(): Result<Unit>
 }

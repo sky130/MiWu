@@ -31,12 +31,12 @@ class MainActivity : ViewActivityX<Binding>(Binding::inflate), OnPageChangeListe
     fun checkLoginStatus() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { viewModel.logoutFailure.collect { R.string.logout_failed.toast() } }
                 viewModel.loginStatus.collect {
                     when (it) {
                         LoginState.Loading, LoginState.Success -> Unit
                         LoginState.LoggedOut -> navigateToLogin()
                         is LoginState.Failure -> {
-                            viewModel.logout()
                             R.string.auth_expired_plz_login_again.toast()
                             navigateToLogin()
                         }

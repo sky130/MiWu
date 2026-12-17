@@ -29,6 +29,7 @@ class MotorDirectionButton : MiwuWidget<Boolean>() {
             selected -> pause
             else -> command
         }
+    val isSelected get() = selected
     val canControl get() = currentCommand != null
 
     internal fun configure(direction: Direction) {

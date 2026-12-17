@@ -75,6 +75,13 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
         miotDeviceManager.updateValue(siid, piid, value as Any)
     }
 
+    /** 连续操作时基于已入队的目标值计算下一次写入。 */
+    protected fun updateRelative(transform: (Any) -> Any?) {
+        if (!allowWrite) return
+        val current = value ?: return
+        miotDeviceManager.updateRelative(siid, piid, current, transform)
+    }
+
     /**
      * 指定 siid 和 piid 更新 Property
      *
@@ -119,7 +126,9 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
 
     internal fun replayValue(observer: WidgetObserver<T>) {
         currentValue?.let { observer.onUpdateValue(it.value) }
-        propertyValues.forEach { (key, value) -> observer.onUpdateValue(key.first, key.second, value) }
+        propertyValues.forEach { (key, value) ->
+            if (key in properties) observer.onUpdateValue(key.first, key.second, value)
+        }
     }
 
     protected open fun onBoundValue(value: Any) = publishValue(value as T)
@@ -134,14 +143,15 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     }
 
     internal open fun dispatchProperty(siid: Int, piid: Int, value: Any) {
+        // 同一属性可能被多个组件先后订阅，每个组件独立判断首次值。
+        val key = siid to piid
         val primary = this.siid == siid && this.piid == piid
-        val registered = siid to piid in properties
-        if (primary || registered) onPropertyChanged(siid, piid, value)
+        val registered = key in properties
+        if (!primary && !registered) return
+        if (propertyValues.put(key, value) == value) return
+        onPropertyChanged(siid, piid, value)
         if (primary && allowRead) onBoundValue(value)
-        if (registered) {
-            propertyValues[siid to piid] = value
-            observers.forEach { it.onUpdateValue(siid, piid, value) }
-        }
+        if (registered) observers.forEach { it.onUpdateValue(siid, piid, value) }
     }
 
     internal open fun dispatchAction(siid: Int, aiid: Int, output: Any?) {
@@ -156,7 +166,12 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
      * @param piid piid
      */
     fun registerProperty(siid: Int, piid: Int) {
-        properties.add(siid to piid)
+        val key = siid to piid
+        if (!properties.add(key)) return
+        propertyValues[key]?.let { value ->
+            onPropertyChanged(siid, piid, value)
+            observers.forEach { it.onUpdateValue(siid, piid, value) }
+        }
     }
 
     /**

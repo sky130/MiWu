@@ -171,7 +171,11 @@ class MiotDeviceManagerImpl internal constructor(
     private val commands get() = synchronized(lifecycleLock) { activeBatch?.commands }
 
     override fun updateValue(siid: Int, piid: Int, value: Any) {
-        commands?.update(siid, piid, value)
+        commands?.update(siid, piid) { value }
+    }
+
+    internal override fun updateRelative(siid: Int, piid: Int, current: Any, transform: (Any) -> Any?) {
+        commands?.update(siid, piid) { pending -> transform(pending ?: current) }
     }
 
     override fun doAction(siid: Int, aiid: Int, vararg input: Any) {

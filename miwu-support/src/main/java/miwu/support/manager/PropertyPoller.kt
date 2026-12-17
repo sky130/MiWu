@@ -9,7 +9,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.model.miot.MiotDevice
-import miwu.miot.utils.runCatchingSuspend
 import miwu.support.manager.MiotDeviceManager.Connection
 
 internal class PropertyPoller(
@@ -51,7 +50,7 @@ internal class PropertyPoller(
     private suspend fun poll(): Outcome {
         val reads = store.snapshot()
         if (reads.isEmpty()) return Outcome.Unchanged
-        val response = runCatchingSuspend {
+        val response = deviceRequest {
             client.get(device, reads.keys.toTypedArray()).getOrThrow().result
         }.getOrElse {
             report(Connection.Unavailable(it))
@@ -69,14 +68,14 @@ internal class PropertyPoller(
                     } else IllegalStateException("未返回属性 $key 的值")
                     continue
                 }
-                val value = store.accept(key, read, requireNotNull(property.value)) ?: continue
-                changed = true
-                read.subscribers.forEach { it.dispatchProperty(key.first, key.second, value) }
+                val accepted = store.accept(key, read, requireNotNull(property.value)) ?: continue
+                if (accepted.changed) changed = true
+                read.subscribers.forEach { it.dispatchProperty(key.first, key.second, accepted.value) }
             }
             report(if (errors.isEmpty()) Connection.Online else Connection.Degraded(errors))
             when {
                 errors.size == reads.size -> Outcome.Failed
-                changed -> Outcome.Changed
+                changed || store.hasActiveControl() -> Outcome.Changed
                 else -> Outcome.Unchanged
             }
         }

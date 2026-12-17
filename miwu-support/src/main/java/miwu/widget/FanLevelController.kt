@@ -17,16 +17,15 @@ class FanLevelController : IntegerControl() {
         "read" in property.access && (!property.valueList.isNullOrEmpty() || property.hasIntRange())
 
     fun increase() {
-        nextLevel(1)?.let { update(it) }
+        updateRelative { nextLevel(1, (it as? Number)?.toInt()) }
     }
 
     fun decrease() {
-        nextLevel(-1)?.let { update(it) }
+        updateRelative { nextLevel(-1, (it as? Number)?.toInt()) }
     }
 
-    private fun nextLevel(direction: Int): Int? {
-        if (!allowWrite) return null
-        val level = value ?: return null
+    private fun nextLevel(direction: Int, level: Int? = value): Int? {
+        if (!allowWrite || level == null) return null
         if (levels.isNotEmpty()) {
             val index = levels.indexOf(level)
             return if (index < 0) null else levels.getOrNull(index + direction)

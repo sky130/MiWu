@@ -18,19 +18,27 @@ internal class PropertyStore(spec: SpecAtt, private val widgets: List<MiwuWidget
         var revision = 0L
         var confirmed: Any? = null
         var expected: Any? = null
+        var pending: Any? = null
         var published: Any? = null
         var write: Job? = null
     }
 
     data class Write(val key: PropertyKey, val value: Any, val revision: Long)
     data class Read(val revision: Long, val subscribers: List<MiwuWidget<*>>)
+    data class Accepted(val value: Any, val changed: Boolean)
+
+    fun hasActiveControl() = widgets.any { it.isActiveControl }
 
     @Synchronized
-    fun enqueue(key: PropertyKey, value: Any, create: (Write, Job?) -> Job): Job {
+    fun enqueue(key: PropertyKey, transform: (Any?) -> Any?, create: (Write, Job?) -> Job): Job? {
         val property = requireNotNull(properties[key]) { "未找到属性 $key" }
         require("write" in property.access) { "属性 $key 不可写入" }
         val state = states.getOrPut(key, ::State)
-        val write = Write(key, property.normalizeValue(value), ++state.revision)
+        val value = transform(state.pending) ?: return null
+        val normalized = property.normalizeValue(value)
+        if (state.pending == normalized) return null
+        val write = Write(key, normalized, ++state.revision)
+        state.pending = write.value
         state.expected = null
         return create(write, state.write).also { state.write = it }
     }
@@ -48,6 +56,7 @@ internal class PropertyStore(spec: SpecAtt, private val widgets: List<MiwuWidget
         if (success) state.confirmed = write.value
         if (state.revision != write.revision) return null
         state.write = null
+        state.pending = null
         if (success) state.expected = write.value
         return state.confirmed?.let { state.change(it) }
     }
@@ -74,14 +83,14 @@ internal class PropertyStore(spec: SpecAtt, private val widgets: List<MiwuWidget
     }
 
     @Synchronized
-    fun accept(key: PropertyKey, read: Read, raw: Any): Any? {
+    fun accept(key: PropertyKey, read: Read, raw: Any): Accepted? {
         val state = states.getOrPut(key, ::State)
         if (read.revision != state.revision) return null
         val value = properties[key]?.normalizeValue(raw) ?: raw
         if (state.expected != null && state.expected != value) return null
         state.expected = null
         state.confirmed = value
-        return state.change(value)
+        return Accepted(value, state.change(value) != null)
     }
 
     private fun State.change(value: Any): Any? {

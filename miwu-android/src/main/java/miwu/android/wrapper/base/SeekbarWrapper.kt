@@ -14,6 +14,7 @@ abstract class SeekbarWrapper(context: Context, widget: MiwuWidget<Int>) :
     private val controller = widget as SeekbarControl
     private var cancelled = false
     private var changed = false
+    private var tracking = false
 
     @SuppressLint("ClickableViewAccessibility")
     override fun initWrapper() {
@@ -34,21 +35,25 @@ abstract class SeekbarWrapper(context: Context, widget: MiwuWidget<Int>) :
     }
 
     override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-        if (fromUser) changed = true
+        if (!fromUser) return
+        if (tracking) changed = true else controller.setProgress(seekBar.progress)
     }
 
     override fun onStartTrackingTouch(seekBar: SeekBar) {
+        tracking = true
         changed = false
         stopUpdate()
     }
 
     override fun onStopTrackingTouch(seekBar: SeekBar) {
         val target = seekBar.progress
+        tracking = false
         continueUpdate()
         if (!cancelled && changed) controller.setProgress(target)
     }
 
     override fun onRecycler() {
+        tracking = false
         seekbar.setOnTouchListener(null)
         seekbar.setOnSeekBarChangeListener(null)
         super.onRecycler()

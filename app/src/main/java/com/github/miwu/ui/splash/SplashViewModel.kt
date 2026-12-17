@@ -33,6 +33,6 @@ class SplashViewModel(
     private fun LoginState.toSplashState(): SplashState = when (this) {
         LoginState.Loading -> SplashState.Loading
         LoginState.LoggedOut, is LoginState.Failure -> SplashState.NavigateToLogin
-        LoginState.Success, is LoginState.NetworkError -> SplashState.NavigateToMain
+        is LoginState.Success, is LoginState.NetworkError -> SplashState.NavigateToMain
     }
 }

@@ -7,6 +7,7 @@ import com.github.miwu.domain.gateway.DeviceIdProvider
 import com.github.miwu.domain.gateway.MiotClientFactory
 import com.github.miwu.domain.model.LoginState
 import com.github.miwu.domain.repository.AccountRepository
+import com.github.miwu.utils.Logger
 import com.github.miwu.utils.runCatchingSuspend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import miwu.miot.exception.MiotAuthException
 import miwu.miot.model.MiotUser
 import miwu.miot.provider.MiotLoginProvider
@@ -30,6 +32,7 @@ class AccountRepositoryImpl(
     private val clientFactory: MiotClientFactory,
     @AppScope applicationScope: CoroutineScope,
 ) : AccountRepository {
+    private val logger = Logger()
     private val stateMutex = Mutex()
     private var authGeneration = 0L
 
@@ -54,17 +57,32 @@ class AccountRepositoryImpl(
         stored
     }
 
-    override suspend fun logout(): Result<Unit> = stateMutex.withLock {
-        runCatchingSuspend {
-            dataStore.updateData { MiotUserSerializer.defaultValue }
-            invalidateSession()
-            withContext(NonCancellable) {
-                try {
-                    loginProvider.clearSession()
-                } finally {
-                    mutableLoginState.value = LoginState.LoggedOut
-                }
+    override suspend fun logout(): Result<Unit> = withContext(NonCancellable) {
+        stateMutex.withLock {
+            if (mutableLoginState.value == LoginState.LoggedOut) {
+                return@withLock Result.success(Unit)
             }
+
+            val writeResult = runCatchingSuspend {
+                dataStore.updateData { MiotUserSerializer.defaultValue }
+            }
+            writeResult.exceptionOrNull()?.let { error ->
+                return@withLock Result.failure(error)
+            }
+
+            invalidateSession()
+            mutableLoginState.value = LoginState.LoggedOut
+
+            // 本地凭证已经落盘清空，传输层清理失败不应再反向报告退出失败。
+            val cleanupResult = runCatchingSuspend {
+                withTimeoutOrNull(LOGOUT_CLEANUP_TIMEOUT_MILLIS) {
+                    loginProvider.clearSession()
+                } ?: error("Logout session cleanup timed out")
+            }
+            cleanupResult.onFailure {
+                logger.warn("Logout session cleanup failed: {}", it.javaClass.simpleName)
+            }
+            Result.success(Unit)
         }
     }
 
@@ -137,5 +155,9 @@ class AccountRepositoryImpl(
         authGeneration++
         currentUser = null
         clientFactory.close()
+    }
+
+    private companion object {
+        const val LOGOUT_CLEANUP_TIMEOUT_MILLIS = 2_000L
     }
 }

@@ -1,6 +1,7 @@
 package miwu.miot.impl
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -14,6 +15,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 
@@ -44,6 +46,20 @@ class MiotLoginProviderTest {
                 val error = client.loginByQrCode(url).exceptionOrNull()
                 assertEquals(-42, (error as MiotBusinessException).code)
             }
+        }
+    }
+
+    @Test
+    fun clearSessionCancelsInFlightLongPoll() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val client = MiotLoginProviderImpl(Dispatchers.IO)
+            val pending = async(Dispatchers.IO) {
+                client.loginByQrCode(server.url("/poll").toString())
+            }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            withTimeout(2_000) { client.clearSession() }
+            assertTrue(pending.await().isFailure)
         }
     }
 

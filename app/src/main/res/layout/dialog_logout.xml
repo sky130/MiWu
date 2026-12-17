@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <data>
+
+        <variable
+            name="viewModel"
+            type="com.github.miwu.ui.main.MainViewModel" />
+
+        <variable
+            name="dialog"
+            type="com.github.miwu.ui.main.dialog.LogoutDialog" />
+    </data>
+
+    <FrameLayout style="@style/Wear.Frame">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingLeft="20dp"
+            android:paddingRight="20dp">
+
+            <TextView
+                style="@style/Wear.Text"
+                android:text="@string/logout_confirm_message"
+                android:textColor="@color/white"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/logout_cancel"
+                style="@style/Wear.Button"
+                android:layout_marginTop="18dp"
+                android:text="@string/cancel" />
+
+            <Button
+                android:id="@+id/logout_confirm"
+                style="@style/Wear.Button"
+                android:text="@string/exit_account" />
+        </LinearLayout>
+
+        <com.github.miwu.view.AppTitleBar
+            android:id="@+id/title"
+            style="@style/Wear.TitleBar"
+            app:back="true"
+            app:title="@string/exit_account" />
+    </FrameLayout>
+</layout>

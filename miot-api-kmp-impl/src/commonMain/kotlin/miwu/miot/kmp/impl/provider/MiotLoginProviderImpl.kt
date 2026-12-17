@@ -35,6 +35,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -74,6 +78,8 @@ class MiotLoginProviderImpl(
     private val cookiesStorage = SimpleCookiesStorage()
     // 同一登录流程独占 Cookie，避免不同账号串用。
     private val sessionMutex = Mutex()
+    private val sessionJobMutex = Mutex()
+    private var sessionJob = SupervisorJob()
     private val httpClient = MiotHttpClient {
         install(HttpCookies) {
             storage = cookiesStorage
@@ -93,7 +99,7 @@ class MiotLoginProviderImpl(
     }
 
     override suspend fun login(user: String, pwd: String): Result<MiotUser> =
-        sessionMutex.withLock {
+        inLoginSession {
             runCatchingSuspend {
                 cookiesStorage.clear()
                 val sidDetails = getLocation().getOrThrow()
@@ -117,7 +123,7 @@ class MiotLoginProviderImpl(
         }
 
     override suspend fun loginByQrCode(pollUrl: String): Result<MiotUser> =
-        sessionMutex.withLock { executeQrLogin(pollUrl) }
+        inLoginSession { executeQrLogin(pollUrl) }
 
     override suspend fun loginByQrCode(
         pollUrl: String,
@@ -126,7 +132,7 @@ class MiotLoginProviderImpl(
         onFailure: suspend CoroutineScope.(Throwable?) -> Unit,
         context: CoroutineContext
     ): Unit = withContext(ioDispatcher) {
-        val result = sessionMutex.withLock { executeQrLogin(pollUrl) }
+        val result = inLoginSession { executeQrLogin(pollUrl) }
         result.fold(
             onSuccess = { user -> withContext(context) { onSuccess(user) } },
             onFailure = { error ->
@@ -138,7 +144,7 @@ class MiotLoginProviderImpl(
     }
 
     override suspend fun generateLoginQrCode() =
-        sessionMutex.withLock {
+        inLoginSession {
             runCatchingSuspend {
                 cookiesStorage.clear()
                 val generateQrCode = buildLoginQrCodeUrl(Clock.System.now().toEpochMilliseconds())
@@ -151,7 +157,7 @@ class MiotLoginProviderImpl(
         }
 
     override suspend fun refreshServiceToken(miotUser: MiotUser) =
-        sessionMutex.withLock {
+        inLoginSession {
             runCatchingSuspend {
                 cookiesStorage.clear()
                 val cookies = with(miotUser) {
@@ -172,7 +178,31 @@ class MiotLoginProviderImpl(
             }
         }
 
-    override suspend fun clearSession() = sessionMutex.withLock { cookiesStorage.clear() }
+    override suspend fun clearSession() {
+        sessionJobMutex.withLock {
+            sessionJob.cancel()
+            sessionJob = SupervisorJob()
+            sessionMutex.withLock { cookiesStorage.clear() }
+        }
+    }
+
+    private suspend fun <T> inLoginSession(block: suspend () -> T): T {
+        val session = sessionJobMutex.withLock { sessionJob }
+        val operation = Job(session)
+        val caller = currentCoroutineContext()[Job]
+        val callerHandle = caller?.invokeOnCompletion { cause ->
+            if (cause != null) operation.cancel()
+        }
+        if (caller?.isActive == false) operation.cancel()
+        return try {
+            withContext(operation) {
+                sessionMutex.withLock { block() }
+            }
+        } finally {
+            callerHandle?.dispose()
+            operation.cancel()
+        }
+    }
 
     private suspend fun executeQrLogin(pollUrl: String): Result<MiotUser> =
         runCatchingSuspend {

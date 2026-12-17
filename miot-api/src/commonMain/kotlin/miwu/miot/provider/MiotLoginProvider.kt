@@ -54,7 +54,7 @@ interface MiotLoginProvider {
     suspend fun refreshServiceToken(miotUser: MiotUser): Result<MiotUser>
 
     /**
-     * Clears cookies held by the login transport.
+     * Cancels active login work and clears cookies held by the login transport.
      *
      * Xiaomi's passToken/serviceToken flow does not expose a supported
      * per-device logout endpoint. Signing out therefore invalidates this

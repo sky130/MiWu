@@ -1,5 +1,6 @@
 package com.github.miwu.ui.main
 
+import android.content.Intent
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -20,6 +21,7 @@ class MainActivity : ViewActivityX<Binding>(Binding::inflate), OnPageChangeListe
     override val viewModel: MainViewModel by viewModel()
     val adapter = MainViewPagerAdapter(this)
     val logger = Logger()
+    private var navigatingToLogin = false
 
     override fun init() {
         binding.indicator.dotSize = adapter.list.size
@@ -49,7 +51,11 @@ class MainActivity : ViewActivityX<Binding>(Binding::inflate), OnPageChangeListe
     }
 
     private fun navigateToLogin() {
-        start<LoginActivity>()
+        if (navigatingToLogin) return
+        navigatingToLogin = true
+        start<LoginActivity> {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
         finish()
     }
 

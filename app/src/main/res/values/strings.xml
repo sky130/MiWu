@@ -95,6 +95,9 @@
     <string name="network_error_plz_check">网络错误, 请检查网络后再试</string>
     <string name="auth_expired_plz_login_again">登录过期, 请重新登录</string>
     <string name="logout_failed">退出登录失败，请重试</string>
+    <string name="logout_confirm_message">退出后需要重新登录小米账号，是否继续？</string>
+    <string name="logging_out_account">正在退出账号</string>
+    <string name="cancel">取消</string>
     <string name="add_to_tile">添加到卡片</string>
     <string name="favorite_device">收藏设备</string>
     <string name="device_favorited">已收藏</string>

@@ -2,12 +2,15 @@ package miwu.widget
 
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
+import miwu.annotation.LayoutBindingKind.PROPERTY
 import miwu.icon.Icons
 import miwu.icon.NoneIcon
 import miwu.miot.model.spec.SpecAtt
+import miwu.support.MiwuLayout
 import miwu.support.MiwuWidget
 import miwu.support.MiwuWrapper
 import miwu.support.api.WidgetObserver
+import miwu.support.layout.LayoutChildBinding
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.manager.MiotDeviceManager
 import miwu.support.manager.WidgetLoader
@@ -15,6 +18,8 @@ import miwu.support.mock.MockMiotDevice
 import miwu.support.translate.TranslateHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -162,8 +167,65 @@ class DeviceControlTest {
         return replayed
     }
 
+    private class Panel : MiwuLayout<Int>()
+    private class Controls : MiwuLayout<Int>()
+
+    @Test
+    fun nestedControlsFollowTheParentInstanceAndSkipMissingBindings() {
+        val power = property("on", 7).copy(format = "bool")
+        val anchor = service("light", 4, listOf(power, property("mode", 1)))
+        val spec = spec(anchor.copy(iid = 2), anchor)
+        val parent = Panel()
+        loader(spec.type).attachChildren(parent, anchor, spec, mapOf(
+            Panel::class to listOf(LayoutChildBinding("controls", "light", "mode", PROPERTY, ::Controls)),
+            Controls::class to listOf(
+                LayoutChildBinding("power", "light", "on", PROPERTY, ::SwitchBar),
+                LayoutChildBinding("missing", "light", "brightness", PROPERTY, ::IntSeekbar),
+            ),
+        ))
+        parent.bind(manager)
+        parent.initialize()
+        val controls = checkNotNull(parent.childAs<Controls>("controls"))
+        val button = checkNotNull(controls.childAs<SwitchBar>("power"))
+        assertEquals(setOf(4 to 1, 4 to 7), parent.propertyKeys())
+        assertNull(controls.child("missing"))
+        assertNull(controls.childAs<IntSeekbar>("power"))
+        parent.dispatchProperty(2, 7, true)
+        assertNull(button.replayed())
+        parent.dispatchProperty(4, 7, true)
+        button.toggle()
+        assertEquals(listOf(Triple(4, 7, false)), manager.writes)
+        parent.recycler()
+        assertNull(button.replayed())
+    }
+
+    @Test
+    fun circularLayoutIsRejectedBeforeAttachingChildren() {
+        val anchor = service("light", 4, listOf(property("mode", 1)))
+        val spec = spec(anchor)
+        val parent = Panel()
+        assertThrows(IllegalStateException::class.java) {
+            loader(spec.type).attachChildren(parent, anchor, spec, mapOf(
+                Panel::class to listOf(LayoutChildBinding("controls", "light", "mode", PROPERTY, ::Controls)),
+                Controls::class to listOf(LayoutChildBinding("panel", "light", "mode", PROPERTY, ::Panel)),
+            ))
+        }
+        assertTrue(parent.children.isEmpty())
+    }
+
+    private fun spec(vararg services: SpecAtt.Service) = SpecAtt(
+        "test", services.toList(), "urn:miot-spec-v2:device:${services.first().name}:0000A000:test-1:1",
+    )
+
     private fun load(vararg services: SpecAtt.Service): List<MiwuWidget<*>> {
-        val type = "urn:miot-spec-v2:device:${services.first().name}:0000A000:test-1:1"
+        val spec = spec(*services)
+        return loader(spec.type).loadWidgets(spec).map {
+            it.bind()
+            it.widget
+        }
+    }
+
+    private fun loader(type: String): WidgetLoader {
         val device = MockMiotDevice("test", "test", "test", type).copy(specType = type)
         val icons = Proxy.newProxyInstance(Icons::class.java.classLoader, arrayOf(Icons::class.java)) { _, _, _ ->
             NoneIcon
@@ -176,11 +238,7 @@ class DeviceControlTest {
             ColorTemperatureSeekbar::class.java, NumberValueController::class.java,
             ModeButton::class.java, SwitchBar::class.java, SwitchButton::class.java,
         )
-        val loader = WidgetLoader(device, manager, supported, manager.layout, icons, translator)
-        return loader.loadWidgets(SpecAtt("test", services.toList(), type)).map {
-            it.bind()
-            it.widget
-        }
+        return WidgetLoader(device, manager, supported, manager.layout, icons, translator)
     }
 
     private fun property(name: String, id: Int, vararg values: Pair<Int, String>) = SpecAtt.Property(

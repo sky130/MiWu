@@ -12,6 +12,10 @@ abstract class MiwuLayout<T> : MiwuWidget<T>() {
 
     fun child(name: String): MiwuWidget<*>? = children[name]
 
+    inline fun <reified W : MiwuWidget<*>> childAs(name: String): W? = child(name) as? W
+
+    internal override val isActiveControl get() = children.values.any { it.isActiveControl }
+
     internal fun attachChild(name: String, widget: MiwuWidget<*>) {
         require(name !in childWidgets) { "子组件名称重复：$name" }
         childWidgets[name] = widget

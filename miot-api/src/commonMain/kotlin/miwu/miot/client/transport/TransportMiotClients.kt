@@ -11,9 +11,9 @@ import miwu.miot.att.set.value
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.client.MiotHomeClient
 import miwu.miot.client.MiotUserClient
+import miwu.miot.exception.MiotAuthException
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.exception.MiotClientException
-import miwu.miot.exception.MiotDeviceException
 import miwu.miot.model.MiotResponse
 import miwu.miot.model.MiotUser
 import miwu.miot.model.actionOutputOrUnit
@@ -112,8 +112,7 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
         // readable instead of discarding the whole response.
         requestGetProperties(GetParams(params)).requireSuccess("Get device properties")
     }.recoverWithClientError { error ->
-        val specType = device.specType ?: throw error
-        MiotClientException.getSpecAttFailed(specType, error)
+        MiotClientException.getDeviceAttFailed(device.did, error)
     }
 
     override suspend fun set(device: MiotDevice, att: Array<out SetAtt>) = runCatchingSuspend {
@@ -123,9 +122,7 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
         requestSetProperties(SetParams(params)).requirePropertySuccess("Set device properties")
         Unit
     }.recoverWithClientError { error ->
-        val specType = device.specType
-            ?: throw MiotDeviceException.specNotFound(device.model)
-        MiotClientException.getSpecAttFailed(specType, error)
+        MiotClientException.setDeviceAttFailed(device.did, error)
     }
 
     override suspend fun action(
@@ -140,13 +137,13 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
                 .body()
         ).actionOutputOrUnit("Execute device action")
     }.recoverWithClientError { error ->
-        MiotClientException.actionFailed(device.did, siid, aiid, *input, error)
+        MiotClientException.actionFailed(device.did, siid, aiid, *input, cause = error)
     }
 }
 
 private inline fun <T> Result<T>.recoverWithClientError(
     crossinline wrap: (Throwable) -> MiotClientException,
 ): Result<T> = recoverCatching { error ->
-    if (error is MiotBusinessException) throw error
+    if (error is MiotBusinessException || error is MiotAuthException) throw error
     throw wrap(error)
 }

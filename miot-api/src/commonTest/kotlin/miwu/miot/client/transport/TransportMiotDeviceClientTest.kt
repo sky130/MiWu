@@ -4,6 +4,10 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import miwu.miot.exception.MiotAuthException
+import miwu.miot.exception.MiotClientException
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.model.MiotResponse
 import miwu.miot.model.att.ActionList
@@ -56,7 +60,34 @@ class TransportMiotDeviceClientTest {
         assertEquals("Execute device action failed: unavailable", error.message)
     }
 
+    @Test
+    fun failedRequestsKeepOperationAndCauseWithoutSpec() = runBlocking {
+        val cause = IllegalStateException("offline")
+        val client = FakeDeviceClient(failure = cause)
+        val device = device().copy(specType = null)
+        val requests = listOf(
+            "get device attributes" to client.get(device, arrayOf(1 to 2)),
+            "set device attributes" to client.set(device, arrayOf((1 to 2) to true)),
+            "execute action" to client.action(device, 1, 2, 42),
+        )
+        for ((operation, result) in requests) {
+            val error = assertFailsWith<MiotClientException> { result.getOrThrow() }
+            assertTrue(error.message.orEmpty().contains(operation))
+            assertSame(cause, error.cause)
+        }
+    }
+
+    @Test
+    fun expiredSessionRemainsIdentifiable() = runBlocking {
+        val expired = MiotAuthException.tokenExpired()
+        val client = FakeDeviceClient(failure = expired)
+        assertSame(expired, client.get(device(), arrayOf(1 to 2)).exceptionOrNull())
+        assertSame(expired, client.set(device(), arrayOf((1 to 2) to true)).exceptionOrNull())
+        assertSame(expired, client.action(device(), 1, 2).exceptionOrNull())
+    }
+
     private class FakeDeviceClient(
+        private val failure: Throwable? = null,
         private val getResponse: MiotResponse<PropertyList> =
             MiotResponse(0, result = PropertyList()),
         private val setResponse: MiotResponse<PropertyList> =
@@ -65,13 +96,13 @@ class TransportMiotDeviceClientTest {
             MiotResponse(0, result = ActionList()),
     ) : TransportMiotDeviceClient() {
         override suspend fun requestGetProperties(body: GetParams) =
-            getResponse
+            failure?.let { throw it } ?: getResponse
 
         override suspend fun requestSetProperties(body: SetParams) =
-            setResponse
+            failure?.let { throw it } ?: setResponse
 
         override suspend fun requestAction(body: ActionBody) =
-            actionResponse
+            failure?.let { throw it } ?: actionResponse
 
         override fun close() = Unit
     }

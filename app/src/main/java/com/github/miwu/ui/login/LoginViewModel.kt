@@ -6,19 +6,12 @@ import com.github.miwu.domain.usecase.account.LoginUseCase
 import com.github.miwu.utils.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import miwu.miot.exception.MiotNetworkException
-import miwu.miot.exception.MiotTimeoutException
-import miwu.miot.model.MiotUser
 import org.koin.core.annotation.KoinViewModel
-import java.net.SocketTimeoutException
-import java.util.concurrent.TimeoutException
 
 @KoinViewModel
 class LoginViewModel(
@@ -29,12 +22,18 @@ class LoginViewModel(
     private val mutableEvent = MutableStateFlow<Event?>(null)
     private val mutableUser = MutableStateFlow("")
     private val mutablePassword = MutableStateFlow("")
+    private val mutableShowQrCode = MutableStateFlow(true)
     private var loginJob: Job? = null
 
     val user = mutableUser.asStateFlow()
     val password = mutablePassword.asStateFlow()
     val uiState = mutableUiState.asStateFlow()
-    val event: StateFlow<Event?> = mutableEvent.asStateFlow()
+    val event = mutableEvent.asStateFlow()
+    val showQrCode = mutableShowQrCode.asStateFlow()
+
+    init {
+        requestQRCodeLogin()
+    }
 
     fun onUserChanged(value: CharSequence?) {
         mutableUser.value = value?.toString().orEmpty()
@@ -44,91 +43,78 @@ class LoginViewModel(
         mutablePassword.value = value?.toString().orEmpty()
     }
 
-    fun requestClassicLogin() {
+    fun changeDisplayMode() {
         loginJob?.cancel()
-        loginJob = viewModelScope.launch {
-            mutableUiState.value = mutableUiState.value.copy(isLoading = true)
-            try {
-                val loggedInUser = loginUseCase.loginByPassword(user.value, password.value).getOrThrow()
-                event(Event.LoginSuccess(loggedInUser))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                loginFailure(e)
-            } finally {
-                mutableUiState.value = mutableUiState.value.copy(isLoading = false)
-            }
-        }
+        mutableEvent.value = null
+        mutableUiState.value = LoginUiState()
+        mutableShowQrCode.value = !showQrCode.value
+        if (showQrCode.value) requestQRCodeLogin()
+    }
+
+    fun requestClassicLogin() {
+        if (showQrCode.value || uiState.value.isLoading) return
+        startLogin(qr = false)
     }
 
     fun requestQRCodeLogin() {
+        if (!showQrCode.value) return
+        startLogin(qr = true)
+    }
+
+    private fun startLogin(qr: Boolean) {
         loginJob?.cancel()
+        mutableEvent.value = null
+        mutableUiState.value = LoginUiState(isLoading = !qr)
         loginJob = viewModelScope.launch {
-            var retryCount = 0
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                try {
+            try {
+                if (qr) {
+                    val code = loginUseCase.generateQrCode().getOrThrow()
+                    mutableUiState.value = LoginUiState(qr = QrState.Waiting(code.data))
+                    loginUseCase.loginByQrCode(code.loginUrl).getOrThrow()
+                } else {
+                    loginUseCase.loginByPassword(user.value, password.value).getOrThrow()
+                }
+                ensureActive()
+                mutableUiState.value = LoginUiState()
+                mutableEvent.value = Event.LoginSuccess
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                logger.warn("Login failed: {}", e.javaClass.simpleName)
+                val reason = when (e) {
+                    is LoginUseCase.QrWaitTimeout -> Failure.Timeout
+                    is MiotNetworkException -> Failure.Network
+                    else -> Failure.Other
+                }
+                if (qr) mutableUiState.value = LoginUiState(qr = QrState.Failed(reason))
+                else {
                     mutableUiState.value = LoginUiState()
-                    val qrCodeData = loginUseCase.generateQrCode().getOrThrow()
-                    mutableUiState.value = LoginUiState(qrCode = qrCodeData.data)
-                    val loggedInUser = loginUseCase.loginByQrCode(qrCodeData.loginUrl).getOrThrow()
-                    event(Event.LoginSuccess(loggedInUser))
-                    return@launch
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    if (e.isRetryableQrLogin()) {
-                        val backoff = (250L shl retryCount.coerceAtMost(4)).coerceAtMost(4_000L)
-                        retryCount++
-                        delay(backoff)
-                        continue
-                    }
-                    loginFailure(e)
-                    return@launch
+                    mutableEvent.value = Event.LoginFailure(reason)
                 }
             }
         }
-    }
-
-    private fun loginFailure(e: Throwable) {
-        logger.warn("Login failed: {}", e.message)
-        event(Event.LoginFailure(e))
-    }
-
-    fun cancelLogin() {
-        loginJob?.cancel()
-        loginJob = null
-        mutableUiState.value = LoginUiState()
     }
 
     fun consumeEvent(event: Event) {
         mutableEvent.compareAndSet(event, null)
     }
 
-    override fun onCleared() {
-        loginJob?.cancel()
-        super.onCleared()
-    }
-
-    private fun event(event: Event) {
-        mutableEvent.value = event
-    }
-
-    private fun Throwable.isRetryableQrLogin(): Boolean =
-        generateSequence(this) { it.cause }.any {
-            it is MiotNetworkException ||
-                it is MiotTimeoutException ||
-                it is SocketTimeoutException ||
-                it is TimeoutException
-        }
-
     data class LoginUiState(
         val isLoading: Boolean = false,
-        val qrCode: String = "",
+        val qr: QrState = QrState.Generating,
     )
 
+    sealed interface QrState {
+        data object Generating : QrState
+        class Waiting(val data: String) : QrState
+        data class Failed(val reason: Failure) : QrState
+    }
+
+    enum class Failure { Timeout, Network, Other }
+
     sealed interface Event {
-        data class LoginSuccess(val user: MiotUser) : Event
-        data class LoginFailure(val e: Throwable) : Event
+        data object LoginSuccess : Event
+        data class LoginFailure(val reason: Failure) : Event
     }
 }

@@ -1,7 +1,9 @@
 package miwu.miot.impl.provider
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -17,7 +19,6 @@ import miwu.miot.common.removePrefix
 import miwu.miot.exception.MiotAuthException
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.exception.MiotConnectionException
-import miwu.miot.exception.MiotHttpException
 import miwu.miot.exception.MiotNetworkException
 import miwu.miot.exception.MiotTimeoutException
 import miwu.miot.model.MiotUser
@@ -29,7 +30,9 @@ import miwu.miot.provider.MiotLoginProvider
 import miwu.miot.utils.FormBody
 import miwu.miot.utils.OkHttpClient
 import miwu.miot.utils.get
+import miwu.miot.utils.json
 import miwu.miot.utils.md5
+import miwu.miot.utils.request
 import miwu.miot.utils.to
 import miwu.miot.utils.userAgent
 import miwu.miot.utils.runCatchingSuspend
@@ -51,7 +54,7 @@ class MiotLoginProviderImpl(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : MiotLoginProvider {
     private val cookieJar = SimpleCookieJar()
-    /** Passport cookies are part of one login transaction and must not cross flows. */
+    // 同一登录流程独占 Cookie，避免不同账号串用。
     private val sessionMutex = Mutex()
     private val miotLoginClient = OkHttpClient {
         userAgent(MI_HOME_USER_AGENT)
@@ -77,8 +80,7 @@ class MiotLoginProviderImpl(
                 get<String>(SERVICE_LOGIN_AUTH_URL, body)
                     .getOrThrow()
                     .removePrefix()
-                    .to<Login>()
-                    .getOrThrow()
+                    .parseLogin()
                     .execute()
                     .getOrThrow()
             }
@@ -144,28 +146,20 @@ class MiotLoginProviderImpl(
     private suspend fun executeQrLogin(loginUrl: String): Result<MiotUser> =
         runCatchingSuspend {
             cookieJar.clear()
-            try {
-                get<String>(loginUrl)
-                    .getOrThrow()
-                    .removePrefix()
-                    .to<Login>()
-                    .getOrThrow()
-                    .also {
-                        val (location, securityToken) = getServiceData().getOrThrow()
-                        it.location = location
-                        it.ssecurity = securityToken
-                    }
-                    .execute()
-                    .getOrThrow()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                throw e.asQrLoginException()
-            }
+            get<String>(loginUrl)
+                .getOrThrow()
+                .removePrefix()
+                .parseLogin()
+                .also {
+                    val (location, securityToken) = getServiceData().getOrThrow()
+                    it.location = location
+                    it.ssecurity = securityToken
+                }
+                .execute()
+                .getOrThrow()
         }
 
     private suspend fun Login.execute(): Result<MiotUser> = runCatchingSuspend {
-        if (code != 0) throw MiotBusinessException.loginFailed(code, desc)
         val serviceToken = getServiceToken(location).getOrThrow()
         MiotUser(
             userId.toString(),
@@ -180,20 +174,12 @@ class MiotLoginProviderImpl(
     }
 
     private suspend fun getServiceToken(location: String): Result<String> = runCatchingSuspend {
-        val response = get<Response>(location).getOrElse { e ->
-            when (e) {
-                is SocketTimeoutException, is TimeoutException -> throw MiotTimeoutException("Login", e)
-                is IOException -> throw MiotConnectionException("Login", e)
-                else -> throw MiotHttpException("Login", e)
-            }
-        }
-        response.findSetCookie("serviceToken")
-            ?.value
-            ?: throw MiotAuthException.tokenMissing()
+        miotLoginClient.request(location, dispatcher = ioDispatcher) {
+            it.findSetCookie("serviceToken")?.value ?: throw MiotAuthException.tokenMissing()
+        }.getOrElse { throw it.asLoginException() }
     }
 
     private suspend fun getLocation(headers: Map<String, String> = emptyMap()): Result<Location> = runCatchingSuspend {
-        // 如果Location的code不是预期的是否可以在这里就把结果包装成异常
         get<String>(SERVICE_LOGIN_URL, headers = headers)
             .getOrThrow()
             .removePrefix()
@@ -219,12 +205,13 @@ class MiotLoginProviderImpl(
         body: RequestBody? = null,
         headers: Map<String, String> = emptyMap(),
     ): Result<T> = miotLoginClient.get<T>(url, body, headers, ioDispatcher)
+        .recoverCatching { throw it.asLoginException() }
 
-    private fun Throwable.asQrLoginException(): Throwable = when {
+    private fun Throwable.asLoginException(): Throwable = when {
         this is MiotNetworkException -> this
         this is SocketTimeoutException || this is TimeoutException ->
-            MiotTimeoutException("QR login", this)
-        this is IOException -> MiotConnectionException("QR login", this)
+            MiotTimeoutException("Login", this)
+        this is IOException -> MiotConnectionException("Login", this)
         else -> this
     }
 
@@ -251,6 +238,14 @@ class MiotLoginProviderImpl(
         @Synchronized
         fun clear() = storage.clear()
     }
+}
+
+internal fun String.parseLogin(): Login {
+    // 失败响应可能不含成功登录所需的用户字段，先保留业务码。
+    val payload = json.parseToJsonElement(this).jsonObject
+    val code = payload["code"]?.jsonPrimitive?.intOrNull
+    if (code != null && code != 0) throw MiotBusinessException.loginFailed(code)
+    return json.decodeFromJsonElement(Login.serializer(), payload)
 }
 
 internal fun buildLoginQrCodeUrl(nowMillis: Long): String =

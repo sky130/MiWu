@@ -1,7 +1,7 @@
 package com.github.miwu.ui.login
 
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.createBitmap
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -21,15 +21,11 @@ import kndroidx.activity.ViewActivityX
 import kndroidx.extension.start
 import kndroidx.extension.toast
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class LoginActivity : ViewActivityX<Binding>(Binding::inflate) {
     override val viewModel: LoginViewModel by viewModel()
-    private val mutableShowQrCode = MutableStateFlow(true)
-    val showQrCode: StateFlow<Boolean> = mutableShowQrCode.asStateFlow()
+    val showQrCode get() = viewModel.showQrCode
     val height by lazy {
         @Suppress("DEPRECATION") windowManager.defaultDisplay.height
     }
@@ -56,22 +52,27 @@ class LoginActivity : ViewActivityX<Binding>(Binding::inflate) {
                     }
                 }
                 launch { viewModel.uiState.collect(::handleUiState) }
-                launch { showQrCode.collect(::handleDisplay) }
+                launch { showQrCode.collect { binding.scroll.smoothScrollTo(0, height / 2) } }
             }
         }
     }
 
-    suspend fun handleDisplay(show: Boolean) {
-        binding.scroll.smoothScrollTo(0, height / 2)
-        if (show) {
-            viewModel.requestQRCodeLogin()
-        } else {
-            viewModel.cancelLogin()
-        }
-    }
-
     private fun handleUiState(state: LoginViewModel.LoginUiState) {
-        handleQrCode(state.qrCode)
+        val qr = state.qr
+        binding.qrcode.isVisible = qr is LoginViewModel.QrState.Waiting
+        binding.qrcode.setImageDrawable((qr as? LoginViewModel.QrState.Waiting)?.let {
+            QrCodeDrawable(QrData.Url(it.data), options)
+        })
+        binding.qrRetry.isVisible = qr is LoginViewModel.QrState.Failed
+        binding.qrHint.setText(when (qr) {
+            LoginViewModel.QrState.Generating -> R.string.login_qr_generating
+            is LoginViewModel.QrState.Waiting -> R.string.plz_user_mi_app_scan_qrcode
+            is LoginViewModel.QrState.Failed -> when (qr.reason) {
+                LoginViewModel.Failure.Timeout -> R.string.login_qr_timeout
+                LoginViewModel.Failure.Network -> R.string.network_error_plz_check
+                LoginViewModel.Failure.Other -> R.string.login_qr_failed
+            }
+        })
         val currentDialog = supportFragmentManager.findFragmentByTag(LOADING_TAG) as? LoadingDialog
         if (state.isLoading && currentDialog == null) {
             LoadingDialog().show(supportFragmentManager, LOADING_TAG)
@@ -80,24 +81,14 @@ class LoginActivity : ViewActivityX<Binding>(Binding::inflate) {
         }
     }
 
-    fun handleQrCode(data: String) {
-        data.takeIf(String::isNotEmpty)
-            ?.let(QrData::Url)
-            ?.let { QrCodeDrawable(it, options) }
-            ?.let { binding.qrcode.setImageDrawable(it) }
-            ?: binding.qrcode.setImageBitmap(createBitmap(1, 1))
-    }
-
-    suspend fun handleEvent(event: LoginViewModel.Event) {
+    private fun handleEvent(event: LoginViewModel.Event) {
         when (event) {
             is LoginFailure -> {
-                R.string.login_failure_toast
-                    .let(::getString)
-                    .format(event.e.message ?: "unknown")
-                    .toast()
+                if (event.reason == LoginViewModel.Failure.Network) R.string.network_error_plz_check.toast()
+                else R.string.toast_login_failure.toast()
             }
 
-            is LoginSuccess -> {
+            LoginSuccess -> {
                 R.string.toast_login_success.toast()
                 start<MainActivity>()
                 finish()
@@ -121,7 +112,7 @@ class LoginActivity : ViewActivityX<Binding>(Binding::inflate) {
     }
 
     fun changeDisplayMode() {
-        mutableShowQrCode.value = !mutableShowQrCode.value
+        viewModel.changeDisplayMode()
     }
 
     private companion object {

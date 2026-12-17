@@ -40,6 +40,17 @@ class MiotTransportContractTest {
     }
 
     @Test
+    fun qrLoginAcceptsMinimalUserFields() {
+        val login = """
+            {"code":0,"userId":9007199254740993,"cUserId":"client","passToken":"pass"}
+        """.trimIndent().parseLogin()
+
+        assertEquals(9007199254740993L, login.userId)
+        assertEquals("client", login.cUserId)
+        assertEquals("pass", login.passToken)
+    }
+
+    @Test
     fun getDevicesUsesSharedRequestContract() = runBlocking {
         var requestBody = ""
         val (client, service) = contractService { body -> requestBody = body }

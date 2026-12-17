@@ -159,9 +159,9 @@ class AccountRepositoryTest {
 
         override suspend fun generateLoginQrCode() = error("未预期生成二维码")
         override suspend fun login(user: String, pwd: String) = error("未预期登录")
-        override suspend fun loginByQrCode(loginUrl: String) = error("未预期扫码登录")
+        override suspend fun loginByQrCode(pollUrl: String) = error("未预期扫码登录")
         override suspend fun loginByQrCode(
-            loginUrl: String,
+            pollUrl: String,
             onSuccess: suspend CoroutineScope.(MiotUser) -> Unit,
             onTimeout: suspend CoroutineScope.() -> Unit,
             onFailure: suspend CoroutineScope.(Throwable?) -> Unit,

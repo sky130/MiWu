@@ -6,6 +6,8 @@ import miwu.miot.client.MiotUserClient
 import miwu.miot.model.MiotUser
 
 interface MiotClientFactory : AutoCloseable {
+    fun openSession(user: MiotUser, refresh: suspend (MiotUser) -> Result<MiotUser>) = Unit
+
     fun createUserClient(user: MiotUser): MiotUserClient
 
     fun createHomeClient(user: MiotUser): MiotHomeClient

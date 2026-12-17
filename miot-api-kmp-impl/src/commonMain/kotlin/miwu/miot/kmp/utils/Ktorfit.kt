@@ -6,8 +6,11 @@ import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.DefaultRequest
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpResponseValidator
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.userAgent
 import io.ktor.serialization.kotlinx.json.json
@@ -15,6 +18,7 @@ import kotlinx.serialization.json.Json
 import miwu.miot.kmp.plugin.MiotAuth
 import miwu.miot.common.MIOT_SERVER_URL
 import miwu.miot.common.MI_HOME_USER_AGENT
+import miwu.miot.exception.MiotAuthException
 import miwu.miot.model.MiotUser
 
 @Suppress("FunctionName")
@@ -48,6 +52,13 @@ private fun HttpClientConfig<*>.configureMiotAuth(user: MiotUser) {
         connectTimeoutMillis = timeoutMillis
         requestTimeoutMillis = timeoutMillis
         socketTimeoutMillis = timeoutMillis
+    }
+    HttpResponseValidator {
+        handleResponseExceptionWithRequest { error, _ ->
+            if (error is ResponseException && error.response.status == HttpStatusCode.Unauthorized) {
+                throw MiotAuthException.tokenExpired(error)
+            }
+        }
     }
     expectSuccess = true
 }

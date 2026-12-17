@@ -29,6 +29,7 @@ class MiotUserClientImpl(
         client = client,
     ).create<UserService>()
 
-    override suspend fun requestUserInfo(body: GetUserInfo) = service.getUserInfo(body)
+    override suspend fun requestUserInfo(body: GetUserInfo) =
+        authenticatedRequest { service.getUserInfo(body) }
     override fun close() = client.close()
 }

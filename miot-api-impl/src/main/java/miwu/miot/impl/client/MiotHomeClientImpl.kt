@@ -30,9 +30,13 @@ class MiotHomeClientImpl(@InjectedParam user: MiotUser) : TransportMiotHomeClien
         client = client,
     ).create<HomeService>()
 
-    override suspend fun requestHomes(body: GetHome) = service.getHomes(body)
-    override suspend fun requestDevices(body: GetDevices) = service.getDevices(body)
-    override suspend fun requestScenes(body: GetScene) = service.getScenes(body)
-    override suspend fun requestRunScene(body: RunNewScene) = service.runScene(body)
+    override suspend fun requestHomes(body: GetHome) =
+        authenticatedRequest { service.getHomes(body) }
+    override suspend fun requestDevices(body: GetDevices) =
+        authenticatedRequest { service.getDevices(body) }
+    override suspend fun requestScenes(body: GetScene) =
+        authenticatedRequest { service.getScenes(body) }
+    override suspend fun requestRunScene(body: RunNewScene) =
+        authenticatedRequest { service.runScene(body) }
     override fun close() = client.close()
 }

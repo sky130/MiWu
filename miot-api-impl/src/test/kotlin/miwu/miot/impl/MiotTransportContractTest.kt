@@ -4,6 +4,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import miwu.miot.exception.MiotAuthException
+import miwu.miot.impl.client.authenticatedRequest
 import miwu.miot.model.request.GetDevices
 import miwu.miot.interceptor.MiotAuthInterceptor
 import miwu.miot.impl.provider.buildLoginQrCodeUrl
@@ -22,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import retrofit2.HttpException
 
 class MiotTransportContractTest {
     private lateinit var server: MockWebServer
@@ -77,6 +80,19 @@ class MiotTransportContractTest {
         assertEquals(-1, response.code)
         assertEquals("no permit", response.message)
         assertEquals(null, response.result)
+    }
+
+    @Test
+    fun onlyUnauthorizedResponsesInvalidateTheSession() = runBlocking {
+        suspend fun request(code: Int): Throwable? {
+            server.enqueue(MockResponse().setResponseCode(code))
+            return runCatching {
+                authenticatedRequest { service.getDevices(GetDevices(homeId = 123L, ownerUid = 456L)) }
+            }.exceptionOrNull()
+        }
+        val expired = request(401) as MiotAuthException
+        assertEquals(401, (expired.cause as HttpException).code())
+        assertEquals(403, (request(403) as HttpException).code())
     }
 
     @Test

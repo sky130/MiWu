@@ -47,24 +47,30 @@ class MiotClientSessionImpl(
     private val miotService = retrofit.create<MiotService>()
 
     override val homeClient = object : TransportMiotHomeClient() {
-        override suspend fun requestHomes(body: GetHome) = homeService.getHomes(body)
-        override suspend fun requestDevices(body: GetDevices) = homeService.getDevices(body)
-        override suspend fun requestScenes(body: GetScene) = homeService.getScenes(body)
-        override suspend fun requestRunScene(body: RunNewScene) = homeService.runScene(body)
+        override suspend fun requestHomes(body: GetHome) =
+            authenticatedRequest { homeService.getHomes(body) }
+        override suspend fun requestDevices(body: GetDevices) =
+            authenticatedRequest { homeService.getDevices(body) }
+        override suspend fun requestScenes(body: GetScene) =
+            authenticatedRequest { homeService.getScenes(body) }
+        override suspend fun requestRunScene(body: RunNewScene) =
+            authenticatedRequest { homeService.runScene(body) }
     }
 
     override val userClient = object : TransportMiotUserClient(user) {
-        override suspend fun requestUserInfo(body: GetUserInfo) = userService.getUserInfo(body)
+        override suspend fun requestUserInfo(body: GetUserInfo) =
+            authenticatedRequest { userService.getUserInfo(body) }
     }
 
     override val deviceClient = object : TransportMiotDeviceClient() {
         override suspend fun requestGetProperties(body: GetParams) =
-            miotService.getDeviceAtt(body)
+            authenticatedRequest { miotService.getDeviceAtt(body) }
 
         override suspend fun requestSetProperties(body: SetParams) =
-            miotService.setDeviceAtt(body)
+            authenticatedRequest { miotService.setDeviceAtt(body) }
 
-        override suspend fun requestAction(body: ActionBody) = miotService.doAction(body)
+        override suspend fun requestAction(body: ActionBody) =
+            authenticatedRequest { miotService.doAction(body) }
     }
 
     override fun close() {

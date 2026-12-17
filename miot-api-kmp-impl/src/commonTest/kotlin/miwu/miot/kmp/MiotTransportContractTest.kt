@@ -6,6 +6,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
 import kotlin.test.Test
@@ -21,6 +22,7 @@ import miwu.miot.kmp.impl.provider.buildLoginQrCodeUrl
 import miwu.miot.kmp.impl.provider.findSetCookie
 import miwu.miot.kmp.impl.provider.isLoginTimeout
 import miwu.miot.kmp.impl.provider.parseLogin
+import miwu.miot.exception.MiotAuthException
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.kmp.utils.MiotAuthHttpClient
 import miwu.miot.kmp.utils.MiotAuthKtorfit
@@ -61,6 +63,21 @@ class MiotTransportContractTest {
         assertEquals("no permit", response.message)
         assertEquals(null, response.result)
         client.close()
+    }
+
+    @Test
+    fun unauthorizedResponseInvalidatesTheSession() = runBlocking {
+        val engine = MockEngine { respond("", status = HttpStatusCode.Unauthorized) }
+        val client = MiotAuthHttpClient(TEST_USER, engine)
+        try {
+            val service = MiotAuthKtorfit(client, "https://example.test/").createHomeService()
+            assertFailsWith<MiotAuthException> {
+                service.getDevices(GetDevices(homeId = 123L, ownerUid = 456L))
+            }
+        } finally {
+            client.close()
+        }
+        Unit
     }
 
     @Test

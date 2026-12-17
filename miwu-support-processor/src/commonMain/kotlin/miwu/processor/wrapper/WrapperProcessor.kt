@@ -40,6 +40,7 @@ internal class WrapperProcessor(
 
         resolver.getSymbolsWithAnnotation(Wrapper::class.qualifiedName!!)
             .filterIsInstance<KSClassDeclaration>()
+            .sortedBy { it.qualifiedName?.asString() }
             .forEach { declaration ->
                 try {
                     processWrapperDeclaration(declaration, wrapperMappings)
@@ -69,17 +70,11 @@ internal class WrapperProcessor(
             return
         }
 
-        val typeArg = extractWidgetTypeArg(wrappedClassName, declaration)
-        if (typeArg == null) {
-            logger.error(
-                "Failed to extract MiwuWidget type argument from $wrappedClassName",
-                declaration
-            )
+        if (wrapperMappings.any { it.wrappedClass == wrappedClassName }) {
+            logger.error("$wrappedClassName 已注册 Wrapper", declaration)
             return
         }
-
-        wrapperMappings += WrapperInfo(wrapperClassName, wrappedClassName, typeArg)
-        logger.info("Registered wrapper: $wrapperClassName -> $wrappedClassName<${typeArg.simpleName}>")
+        wrapperMappings += WrapperInfo(wrapperClassName, wrappedClassName)
     }
 
     private fun extractWrappedClassName(declaration: KSClassDeclaration): ClassName? {
@@ -111,31 +106,6 @@ internal class WrapperProcessor(
             logger.error("Failed to convert wrapped type to ClassName", declaration)
             null
         }
-    }
-
-    /**
-     * 从 Wrapper 类的构造函数中提取 MiwuWidget<T> 的泛型参数 T
-     *
-     * 解析构造函数的第二个参数类型（即 widget: MiwuWidget<T>），提取 T。
-     *
-     * @param widgetClassName widget 类的 ClassName（未使用，保留用于日志）
-     * @param declaration wrapper 类的声明
-     * @return MiwuWidget 的泛型参数 ClassName，提取失败返回 null
-     */
-    private fun extractWidgetTypeArg(
-        widgetClassName: ClassName,
-        declaration: KSClassDeclaration
-    ): ClassName? {
-        // 获取构造函数的第二个参数（widget: MiwuWidget<T>）
-        val constructor = declaration.primaryConstructor ?: return null
-        val params = constructor.parameters
-        if (params.size < 2) return null
-
-        val widgetParamType = params[1].type.resolve()
-        val typeArgs = widgetParamType.arguments
-        if (typeArgs.isEmpty()) return null
-
-        return typeArgs.first().type?.resolve()?.toClassName()
     }
 
     private fun generateWrapperRegistry(wrapperMappings: List<WrapperInfo>) {
@@ -189,7 +159,7 @@ internal class WrapperProcessor(
                         "%T::class to { ctx, widget -> %T(ctx, widget as %T) }",
                         info.wrappedClass,
                         info.wrapperClass,
-                        MiwuWidget.parameterizedBy(info.typeArg)
+                        info.wrappedClass
                     )
                     if (index < wrapperMappings.size - 1) {
                         add(",\n")
@@ -231,8 +201,7 @@ internal class WrapperProcessor(
 
     private data class WrapperInfo(
         val wrapperClass: ClassName,
-        val wrappedClass: ClassName,
-        val typeArg: ClassName
+        val wrappedClass: ClassName
     )
 
     companion object {

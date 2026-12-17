@@ -5,14 +5,12 @@ import miwu.android.databinding.MiotWidgetListButtonBinding
 import miwu.android.view.binding.updateState
 import miwu.android.wrapper.base.MiwuWrapper
 import miwu.annotation.Wrapper
-import miwu.support.MiwuWidget
 import miwu.widget.ModeButton
 
 @Wrapper(ModeButton::class)
-class ModeButtonWrapper(context: Context, widget: MiwuWidget<Int>) : MiwuWrapper<Int>(context, widget) {
+class ModeButtonWrapper(context: Context, private val button: ModeButton) : MiwuWrapper<Int>(context, button) {
 
     private val binding by viewBinding(MiotWidgetListButtonBinding::inflate)
-    private val button = widget as ModeButton
     override val view get() = binding.root
     override val onClickView get() = binding.on
 

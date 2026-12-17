@@ -15,18 +15,21 @@ class ResolveDeviceSessionUseCase(
 ) {
     operator fun invoke(did: String?): DeviceSession? {
         val safeDid = did?.takeIf { DID_PATTERN.matches(it) } ?: return null
+        val sessionId = accountRepository.loginState.value.sessionId ?: return null
         val user = accountRepository.currentUser?.takeIf { it.hasCredentials() } ?: return null
         val uid = user.userId.toLongOrNull() ?: return null
         val currentDevice = homeRepository.currentHome.value
             .getOrNull()
+            ?.takeIf { it.sessionId == sessionId }
             ?.devices
             ?.firstOrNull { it.did == safeDid }
         val favoriteDevice = favoriteDeviceRepository.find(safeDid, uid)
         val device = currentDevice ?: favoriteDevice ?: return null
-        return device.takeIf { it.specType != null }?.let { DeviceSession(it, user) }
+        if (accountRepository.loginState.value.sessionId != sessionId || device.specType == null) return null
+        return DeviceSession(device, user, sessionId)
     }
 
-    data class DeviceSession(val device: MiotDevice, val user: MiotUser)
+    data class DeviceSession(val device: MiotDevice, val user: MiotUser, val sessionId: Long)
 
     private fun MiotUser.hasCredentials(): Boolean =
         userId.isNotEmpty() && cUserId.isNotEmpty() && passToken.isNotEmpty()

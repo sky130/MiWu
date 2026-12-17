@@ -7,10 +7,12 @@ import androidx.lifecycle.viewModelScope
 import miwu.dispatchers.IoDispatcher
 import miwu.dispatchers.UiDispatcher
 import com.github.miwu.domain.gateway.MiotClientFactory
+import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.FavoriteDeviceRepository
 import com.github.miwu.domain.usecase.device.ResolveDeviceSessionUseCase
 import com.github.miwu.utils.Logger
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import miwu.android.icon.generated.icon.AndroidIcons
 import miwu.android.translate.AndroidTranslateHelper
@@ -26,6 +28,7 @@ class DeviceViewModel(
     @Provided private val savedStateHandle: SavedStateHandle,
     @UiDispatcher private val uiDispatcher: CoroutineDispatcher,
     @IoDispatcher private val workDispatcher: CoroutineDispatcher,
+    private val accountRepository: AccountRepository,
     private val favoriteDeviceRepository: FavoriteDeviceRepository,
     private val specAttrProvider: MiotSpecAttrProvider,
     resolveDeviceSession: ResolveDeviceSessionUseCase,
@@ -33,6 +36,7 @@ class DeviceViewModel(
 ) : AndroidViewModel(application) {
     private val logger = Logger()
     private val session = resolveDeviceSession(savedStateHandle["did"])
+    val sessionExpired = accountRepository.loginState.map { it.sessionId != session?.sessionId }
     val device: MiotDevice? = session?.device
     private val user = session?.user
     private val miotDeviceClient = user?.let(clientFactory::createDeviceClient)
@@ -69,6 +73,7 @@ class DeviceViewModel(
     }
 
     fun addFavorite() {
+        if (accountRepository.loginState.value.sessionId != session?.sessionId) return
         device?.let { currentDevice ->
             viewModelScope.launch { favoriteDeviceRepository.add(currentDevice) }
         }
@@ -76,9 +81,11 @@ class DeviceViewModel(
 
     fun toggleFavorite(): Boolean {
         val currentDevice = device ?: return favorite
-        favorite = !favorite
+        if (accountRepository.loginState.value.sessionId != session?.sessionId) return favorite
+        val selected = !favorite
+        favorite = selected
         viewModelScope.launch {
-            if (favorite) favoriteDeviceRepository.add(currentDevice)
+            if (selected) favoriteDeviceRepository.add(currentDevice)
             else favoriteDeviceRepository.remove(currentDevice)
         }
         return favorite
@@ -86,7 +93,6 @@ class DeviceViewModel(
 
     override fun onCleared() {
         if (managerDelegate.isInitialized()) manager?.stop()
-        miotDeviceClient?.close()
         super.onCleared()
     }
 }

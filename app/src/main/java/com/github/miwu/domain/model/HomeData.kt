@@ -11,4 +11,5 @@ data class HomeData(
     val scenes: List<MiotScene>,
     val devices: List<MiotDevice>,
     val roomMap: Map<String, MiotRoom>,
+    val sessionId: Long,
 )

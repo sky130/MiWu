@@ -6,6 +6,8 @@ import com.github.miwu.domain.model.LoginState
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.DeviceMetadataRepository
 import com.github.miwu.domain.repository.SettingsRepository
+import com.github.miwu.domain.repository.FavoriteDeviceRepository
+import com.github.miwu.domain.usecase.device.ResolveDeviceSessionUseCase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,6 +133,28 @@ class HomeRepositoryTest {
     }
 
     @Test
+    fun deviceShortcutRejectsPreviousHomeBeforeAccountChangeIsCollected() = runTest {
+        val repository = repository()
+        runCurrent()
+        val favorites = object : FavoriteDeviceRepository {
+            override val devices = MutableStateFlow(emptyList<MiotDevice>())
+            override fun find(did: String, uid: Long): MiotDevice? = null
+            override suspend fun add(device: MiotDevice) = Unit
+            override suspend fun remove(device: MiotDevice) = Unit
+            override suspend fun updateOrder(devices: List<MiotDevice>) = Unit
+        }
+        val resolve = ResolveDeviceSessionUseCase(account, repository, favorites)
+        assertEquals(1L, resolve("device-1")?.sessionId)
+        account.loginState.value = LoginState.NetworkError("暂时离线", 1)
+        assertEquals(1L, resolve("device-1")?.sessionId)
+        account.currentUser = checkNotNull(account.currentUser).copy(userId = "2")
+        account.loginState.value = LoginState.Success(2)
+        assertNull(resolve("device-1"))
+        runCurrent()
+        assertEquals(2L, resolve("device-1")?.sessionId)
+    }
+
+    @Test
     fun lateRefreshAfterLogoutCannotRestoreRoomsOrSelection() = runTest {
         val repository = repository()
         runCurrent()
@@ -164,7 +188,7 @@ class HomeRepositoryTest {
     )
 
     private class Account : AccountRepository {
-        override var currentUser: MiotUser? = MiotUser("1", "", 0, "", "", "", "", "")
+        override var currentUser: MiotUser? = MiotUser("1", "c", 0, "", "", "pass", "", "")
         override val loginState = MutableStateFlow<LoginState>(LoginState.Success(1))
         override suspend fun saveUser(user: MiotUser) = error("未预期的账号保存")
         override suspend fun logout(): Result<Unit> {
@@ -191,6 +215,7 @@ class HomeRepositoryTest {
             val device = MiotDevice(
                 bssid = "", comFlag = 0, did = "device-${body.homeId}", extra = MiotDevice.Extra(),
                 freqFlag = false, isOnline = true, latitude = "", longitude = "", mac = "", model = "test",
+                specType = "urn:miot-spec-v2:device:light:0000A001:test-1:1",
                 name = "test", orderTime = 0, permitLevel = 0, pid = 0, token = "", uid = 1,
             )
             return MiotResponse(0, result = DeviceList(deviceInfo = listOf(device), hasMore = false, maxDid = ""))

@@ -44,6 +44,15 @@ class DeviceActivity : ViewActivityX<Binding>(Binding::inflate) {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.sessionExpired.collect { expired ->
+                        if (expired) {
+                            clearDeviceLayout()
+                            manager.stop()
+                            finish()
+                        }
+                    }
+                }
                 launch { manager.state.collect(::renderState) }
                 launch {
                     manager.failures.collect {

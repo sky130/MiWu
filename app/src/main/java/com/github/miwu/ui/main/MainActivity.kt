@@ -34,7 +34,7 @@ class MainActivity : ViewActivityX<Binding>(Binding::inflate), OnPageChangeListe
                 launch { viewModel.logoutFailure.collect { R.string.logout_failed.toast() } }
                 viewModel.loginStatus.collect {
                     when (it) {
-                        LoginState.Loading, LoginState.Success -> Unit
+                        LoginState.Loading, is LoginState.Success -> Unit
                         LoginState.LoggedOut -> navigateToLogin()
                         is LoginState.Failure -> {
                             R.string.auth_expired_plz_login_again.toast()

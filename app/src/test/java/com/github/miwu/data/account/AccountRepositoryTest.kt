@@ -37,7 +37,7 @@ class AccountRepositoryTest {
         runCurrent()
         store.writable = false
         assertTrue(repository.logout().isFailure)
-        assertEquals(LoginState.Success, repository.loginState.value)
+        assertTrue(repository.loginState.value is LoginState.Success)
         assertEquals(user, repository.currentUser)
         assertEquals(user, store.data.value)
         assertEquals(0, clients.closed)
@@ -50,6 +50,18 @@ class AccountRepositoryTest {
         assertEquals(MiotUserSerializer.defaultValue, store.data.value)
         assertEquals(1, clients.closed)
         assertEquals(1, login.cleared)
+    }
+
+    @Test
+    fun refreshKeepsTheSessionAndSigningInAgainReplacesIt() = runTest {
+        val repository = repository()
+        runCurrent()
+        val initial = repository.loginState.value as LoginState.Success
+        clients.refresh(user).getOrThrow()
+        assertEquals(initial, repository.loginState.value)
+        repository.saveUser(user.copy(userId = "2"))
+        val next = repository.loginState.value as LoginState.Success
+        assertTrue(next.sessionId != initial.sessionId)
     }
 
     @Test

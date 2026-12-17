@@ -50,7 +50,7 @@ class AccountRepositoryImpl(
         dataStore.updateData { stored }
         openSession(stored, ++authGeneration)
         currentUser = stored
-        mutableLoginState.value = LoginState.Success
+        mutableLoginState.value = LoginState.Success(authGeneration)
         stored
     }
 
@@ -95,7 +95,7 @@ class AccountRepositoryImpl(
             if (authGeneration != 0L) return
             currentUser = user
             mutableLoginState.value = check.exceptionOrNull()?.let { LoginState.NetworkError(it.message.orEmpty()) }
-                ?: LoginState.Success
+                ?: LoginState.Success(authGeneration)
         }
     }
 
@@ -117,7 +117,7 @@ class AccountRepositoryImpl(
             dataStore.updateData { refreshed }
             if (restoring) openSession(refreshed, generation)
             currentUser = refreshed
-            mutableLoginState.value = LoginState.Success
+            mutableLoginState.value = LoginState.Success(authGeneration)
             refreshed
         }
     }.onFailure { error ->

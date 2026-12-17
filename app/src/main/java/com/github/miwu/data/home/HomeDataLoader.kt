@@ -17,7 +17,7 @@ import org.koin.core.annotation.Singleton
 class HomeDataLoader(@IoDispatcher private val ioDispatcher: CoroutineDispatcher) {
     class LoadedHome(val data: HomeData, val roomByDevice: Map<String, String>)
 
-    suspend fun load(client: MiotHomeClient, home: MiotHome): LoadedHome = withContext(ioDispatcher) {
+    suspend fun load(client: MiotHomeClient, home: MiotHome, sessionId: Long): LoadedHome = withContext(ioDispatcher) {
         val remoteDevices = client.getDevices(home).getOrThrow().result.deviceInfo.orEmpty()
         val mockDevices = getMockDevices()
         val mockRooms = getMockRooms()
@@ -31,6 +31,7 @@ class HomeDataLoader(@IoDispatcher private val ioDispatcher: CoroutineDispatcher
         }
         val data = HomeData(
             home = home,
+            sessionId = sessionId,
             rooms = home.rooms.associateBy(MiotRoom::name) { room ->
                 val remoteRoomDevices = room.dids.mapNotNull(deviceById::get)
                 val mockRoomDevices = mockDevices.filter { mockRooms[it.did] == room.name }

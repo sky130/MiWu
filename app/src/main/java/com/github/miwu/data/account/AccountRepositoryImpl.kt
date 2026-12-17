@@ -94,7 +94,7 @@ class AccountRepositoryImpl(
         stateMutex.withLock {
             if (authGeneration != 0L) return
             currentUser = user
-            mutableLoginState.value = check.exceptionOrNull()?.let { LoginState.NetworkError(it.message.orEmpty()) }
+            mutableLoginState.value = check.exceptionOrNull()?.let { LoginState.NetworkError(it.message.orEmpty(), authGeneration) }
                 ?: LoginState.Success(authGeneration)
         }
     }
@@ -128,7 +128,7 @@ class AccountRepositoryImpl(
                 mutableLoginState.value = LoginState.Failure(error.message.orEmpty(), error)
             } else if (restoring) {
                 currentUser = user
-                mutableLoginState.value = LoginState.NetworkError(error.message.orEmpty())
+                mutableLoginState.value = LoginState.NetworkError(error.message.orEmpty(), authGeneration)
             }
         }
     }

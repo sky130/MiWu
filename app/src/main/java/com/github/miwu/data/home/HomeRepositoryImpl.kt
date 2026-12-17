@@ -44,7 +44,7 @@ class HomeRepositoryImpl(
     private var session: Session? = null
 
     private class Session(
-        val login: LoginState,
+        val sessionId: Long,
         val userId: String,
         val client: MiotHomeClient,
         val scope: CoroutineScope,
@@ -90,6 +90,7 @@ class HomeRepositoryImpl(
     private suspend fun onLoginStateChanged(state: LoginState) = mutex.withLock {
         if (state != accountRepository.loginState.value || state == LoginState.Loading) return@withLock
         val previous = session
+        if (previous != null && previous.sessionId == state.sessionId) return@withLock
         previous?.scope?.cancel()
         session = null
         val user = accountRepository.currentUser?.takeUnless {
@@ -109,7 +110,7 @@ class HomeRepositoryImpl(
 
         val context = applicationScope.coroutineContext
         val scope = CoroutineScope(context + SupervisorJob(context[Job]))
-        val active = Session(state, user.userId, clientFactory.createHomeClient(user), scope)
+        val active = Session(checkNotNull(state.sessionId), user.userId, clientFactory.createHomeClient(user), scope)
         session = active
         scope.launch {
             val info = runCatchingSuspend {
@@ -121,7 +122,7 @@ class HomeRepositoryImpl(
         Unit
     }
 
-    private fun Session.isCurrent() = session === this && accountRepository.loginState.value == login &&
+    private fun Session.isCurrent() = session === this && accountRepository.loginState.value.sessionId == sessionId &&
         accountRepository.currentUser?.userId == userId
 
     private fun Request.checkCurrent() = check(owner.isCurrent() && owner.revision == revision) {
@@ -190,7 +191,7 @@ class HomeRepositoryImpl(
         var failure: Throwable? = null
         for (home in candidates) {
             mutex.withLock { checkCurrent() }
-            val result = runCatchingSuspend { homeDataLoader.load(owner.client, home) }
+            val result = runCatchingSuspend { homeDataLoader.load(owner.client, home, owner.sessionId) }
             result.getOrNull()?.let { return it }
             failure = result.exceptionOrNull()
         }

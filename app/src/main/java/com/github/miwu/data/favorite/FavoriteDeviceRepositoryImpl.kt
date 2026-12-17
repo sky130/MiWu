@@ -6,7 +6,6 @@ import com.github.miwu.data.local.database.entity.FavoriteDeviceEntity.Companion
 import com.github.miwu.data.local.database.entity.FavoriteDeviceOrderEntity
 import com.github.miwu.di.AppScope
 import miwu.dispatchers.IoDispatcher
-import com.github.miwu.domain.model.LoginState
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.DeviceMetadataRepository
 import com.github.miwu.domain.repository.FavoriteDeviceRepository
@@ -18,11 +17,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import miwu.miot.model.miot.MiotDevice
-import org.koin.core.annotation.Named
 import org.koin.core.annotation.Singleton
 
 @Singleton
@@ -39,27 +39,38 @@ class FavoriteDeviceRepositoryImpl(
     override val devices: StateFlow<List<MiotDevice>> = accountRepository.loginState
         .flatMapLatest { state ->
             val uid = accountRepository.currentUser?.userId?.toLongOrNull()
-            if (state is LoginState.Success && uid != null) dao.observeList(uid) else flowOf(emptyList())
+            if (state.sessionId != null && uid != null) dao.observeList(uid).onStart { emit(emptyList()) }
+            else flowOf(emptyList())
         }
         .map { entities -> entities.map { it.toMiot() } }
-        .onEach { devices -> metadataRepository.ensureIcons(devices.map(MiotDevice::model)) }
         .stateIn(applicationScope, SharingStarted.Eagerly, emptyList())
 
-    override suspend fun add(device: MiotDevice) = withContext(ioDispatcher) {
-        val uid = accountRepository.currentUser?.userId?.toLongOrNull() ?: return@withContext
+    init {
+        applicationScope.launch {
+            devices.collectLatest { metadataRepository.ensureIcons(it.map(MiotDevice::model)) }
+        }
+    }
+
+    override suspend fun add(device: MiotDevice) = withAccount { uid ->
         dao.insert(device.toEntity(uid))
         dao.insertOrder(FavoriteDeviceOrderEntity(uid, device.did))
         updateOrderEntities(uid, dao.getList(uid).map { it.did })
     }
 
-    override suspend fun remove(device: MiotDevice) = withContext(ioDispatcher) {
-        val uid = accountRepository.currentUser?.userId?.toLongOrNull() ?: device.uid
+    override suspend fun remove(device: MiotDevice) = withAccount { uid ->
         dao.delete(device.toEntity(uid))
     }
 
-    override suspend fun updateOrder(devices: List<MiotDevice>) = withContext(ioDispatcher) {
-        val uid = accountRepository.currentUser?.userId?.toLongOrNull() ?: return@withContext
+    override suspend fun updateOrder(devices: List<MiotDevice>) = withAccount { uid ->
         updateOrderEntities(uid, devices.map(MiotDevice::did))
+    }
+
+    private suspend fun withAccount(block: suspend (Long) -> Unit) {
+        val sessionId = accountRepository.loginState.value.sessionId ?: return
+        val uid = accountRepository.currentUser?.userId?.toLongOrNull() ?: return
+        withContext(ioDispatcher) {
+            if (accountRepository.loginState.value.sessionId == sessionId) block(uid)
+        }
     }
 
     override fun find(did: String, uid: Long): MiotDevice? =

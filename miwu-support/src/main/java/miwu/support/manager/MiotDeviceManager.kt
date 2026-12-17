@@ -78,6 +78,10 @@ abstract class MiotDeviceManager {
      */
     abstract fun updateValue(siid: Int, piid: Int, value: Any)
 
+    internal open fun updateRelative(siid: Int, piid: Int, current: Any, transform: (Any) -> Any?) {
+        transform(current)?.takeIf { it != current }?.let { updateValue(siid, piid, it) }
+    }
+
     /**
      * 向服务器请求, 执行设备动作
      *

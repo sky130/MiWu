@@ -4,6 +4,8 @@ import java.lang.reflect.Proxy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -12,6 +14,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import miwu.icon.Icons
 import miwu.icon.NoneIcon
 import miwu.layout.AirerLayout
@@ -33,6 +36,7 @@ import miwu.support.manager.MiotDeviceManager.Connection
 import miwu.support.manager.MiotDeviceManager.State
 import miwu.support.mock.base.BaseMockMiotDeviceClient
 import miwu.support.translate.TranslateHelper
+import miwu.widget.FanLevelController
 import miwu.widget.MotorDirectionButton
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -258,6 +262,65 @@ class MiotDeviceManagerTest {
             advanceTimeBy(1_000)
             runCurrent()
             assertSame(Connection.Online, manager.connection.value)
+        }
+    }
+
+    @Test
+    fun rapidLevelChangesUseTheQueuedTargetBeforePreview() = runTest {
+        val level = motorProperty("fan-level", 1, listOf("Off", "Low", "Medium", "High", "Max"), listOf("read", "write"))
+        val service = SpecAtt.Service(description = "fan", iid = 2, properties = listOf(level),
+            type = "urn:miot-spec-v2:service:fan:00007808")
+        val spec = SpecAtt("fan", listOf(service), "urn:miot-spec-v2:device:fan:0000A005:test-1:1")
+        withDevice(spec) { manager, client ->
+            val controller = buildList<MiwuWidget<*>> { manager.layout.Header { add(it) } }.single() as FanLevelController
+            controller.increase()
+            controller.increase()
+            controller.increase()
+            runCurrent()
+            assertEquals(listOf(MOTOR to 3, MOTOR to 4), client.writes)
+        }
+    }
+
+    @Test
+    fun aTimedOutRequestRollsBackAndResumesReadingItsProperty() = runTest {
+        withDevice(motorSpec()) { manager, client ->
+            val values = (manager.state.value as State.Ready).controls().single().observeValues()
+            val failures = mutableListOf<CommandFailure>()
+            backgroundScope.launch { manager.failures.toList(failures) }
+            client.write = { withTimeout(100) { awaitCancellation() } }
+            manager.updateValue(MOTOR.first, MOTOR.second, 0)
+            advanceTimeBy(101)
+            assertEquals(listOf(0, 2), values)
+            assertTrue(failures.single().cause is TimeoutCancellationException)
+            client.values[MOTOR] = 1
+            advanceTimeBy(1_000)
+            assertEquals(1, values.last())
+        }
+    }
+
+    @Test
+    fun lateChildSubscriptionReceivesAnUnchangedValueOnce() = runTest {
+        withDevice(motorSpec()) { manager, _ ->
+            val layout = (manager.state.value as State.Ready).controls().single() as CurtainLayout
+            val child = layout.child("open") as MotorDirectionButton
+            val received = mutableListOf<Any>()
+            child.addObserver(object : WidgetObserver<Boolean> {
+                override fun onUpdateValue(siid: Int, piid: Int, value: Any) {
+                    received.add(value)
+                }
+            })
+            child.registerProperty(STATUS.first, STATUS.second)
+            advanceTimeBy(2_500)
+            assertEquals(listOf(2), received)
+        }
+    }
+
+    @Test
+    fun movingMotorKeepsPollingEvenWhenItsStatusDoesNotChange() = runTest {
+        withDevice(motorSpec()) { _, client ->
+            client.values[STATUS] = 0
+            advanceTimeBy(10_500)
+            assertEquals(11, client.reads.size)
         }
     }
 

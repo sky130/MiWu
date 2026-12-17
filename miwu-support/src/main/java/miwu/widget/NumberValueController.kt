@@ -34,17 +34,13 @@ abstract class NumericControl<T : Number> : MiwuWidget<T>() {
         if (value is Number && value.toDouble().isFinite()) publishValue(convert(value))
     }
 
-    fun increase() {
-        nextValue(1)?.let { update(it) }
-    }
+    fun increase() = updateRelative { nextValue(1, it as? Number) }
 
-    fun decrease() {
-        nextValue(-1)?.let { update(it) }
-    }
+    fun decrease() = updateRelative { nextValue(-1, it as? Number) }
 
-    private fun nextValue(direction: Int): T? {
+    private fun nextValue(direction: Int, from: Number? = value): T? {
         if (!allowWrite) return null
-        val current = value?.toDouble() ?: return null
+        val current = from?.toDouble() ?: return null
         return offset(current, direction)?.takeUnless { it.toDouble() == current }?.let(::convert)
     }
 

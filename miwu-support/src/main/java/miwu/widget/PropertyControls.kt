@@ -15,7 +15,7 @@ abstract class SwitchControl : MiwuWidget<Boolean>() {
     }
 
     fun toggle() {
-        if (allowWrite) value?.let { update(!it) }
+        updateRelative { (it as? Boolean)?.not() }
     }
 }
 

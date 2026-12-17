@@ -11,6 +11,8 @@ abstract class MotorControlLayout internal constructor(
     private var status: SpecProperty? = null
     private var buttons = emptyList<MotorDirectionButton>()
 
+    override val isActiveControl get() = buttons.any { it.isSelected }
+
     override fun init() {
         buttons = directions.mapNotNull { (name, direction) ->
             (child(name) as? MotorDirectionButton)?.apply { configure(direction) }

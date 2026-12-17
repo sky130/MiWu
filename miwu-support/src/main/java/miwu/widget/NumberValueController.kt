@@ -2,6 +2,7 @@ package miwu.widget
 
 import miwu.annotation.*
 import miwu.annotation.widget.*
+import miwu.miot.model.spec.SpecAtt
 import miwu.miot.model.spec.SpecProperty
 import miwu.support.MiwuWidget
 
@@ -9,7 +10,17 @@ import miwu.support.MiwuWidget
 @ControlPanel
 @Bind<Property>("air-conditioner", "target-temperature")
 @Bind<Property>("dehumidifier", "target-humidity")
-class NumberValueController : MiwuWidget<Number>() {
+class NumberValueController : NumericControl<Number>() {
+    override fun convert(value: Number) = value
+}
+
+abstract class NumericControl<T : Number> : MiwuWidget<T>() {
+    protected abstract fun convert(value: Number): T
+
+    internal override fun bindRange(range: SpecAtt.Property.ValueRange) {
+        field.setValueRange(convert(range.min), convert(range.max), convert(range.step))
+    }
+
     val canIncrease get() = nextValue(1) != null
     val canDecrease get() = nextValue(-1) != null
 
@@ -20,7 +31,7 @@ class NumberValueController : MiwuWidget<Number>() {
     }
 
     override fun onBoundValue(value: Any) {
-        if (value is Number && value.toDouble().isFinite()) publishValue(value)
+        if (value is Number && value.toDouble().isFinite()) publishValue(convert(value))
     }
 
     fun increase() {
@@ -31,10 +42,10 @@ class NumberValueController : MiwuWidget<Number>() {
         nextValue(-1)?.let { update(it) }
     }
 
-    private fun nextValue(direction: Int): Number? {
+    private fun nextValue(direction: Int): T? {
         if (!allowWrite) return null
         val current = value?.toDouble() ?: return null
-        return offset(current, direction)?.takeUnless { it.toDouble() == current }
+        return offset(current, direction)?.takeUnless { it.toDouble() == current }?.let(::convert)
     }
 
     fun offset(current: Double, direction: Int): Number? {

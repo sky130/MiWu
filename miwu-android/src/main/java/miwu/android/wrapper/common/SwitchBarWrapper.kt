@@ -6,15 +6,13 @@ import miwu.android.R
 import miwu.android.databinding.MiotWidgetSwitchBarBinding
 import miwu.android.wrapper.base.MiwuWrapper
 import miwu.annotation.Wrapper
-import miwu.support.MiwuWidget
 import miwu.widget.SwitchBar
 
 @Wrapper(SwitchBar::class)
-class SwitchBarWrapper(context: Context, widget: MiwuWidget<Boolean>) :
-    MiwuWrapper<Boolean>(context, widget) {
+class SwitchBarWrapper(context: Context, private val control: SwitchBar) :
+    MiwuWrapper<Boolean>(context, control) {
     override val view get() = binding.root
     private val binding by viewBinding(MiotWidgetSwitchBarBinding::inflate)
-    private val control = widget as SwitchBar
 
     override fun onUpdateValue(value: Boolean) {
         binding.img.setBackgroundResource(if (value) R.drawable.bg_switch_button_on else R.drawable.bg_switch_button_off)

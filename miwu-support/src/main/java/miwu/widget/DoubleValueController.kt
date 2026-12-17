@@ -1,10 +1,10 @@
 package miwu.widget
 
-import miwu.annotation.*
-import miwu.annotation.widget.*
-import miwu.support.MiwuWidget
+import miwu.annotation.Widget
+import miwu.annotation.widget.ControlPanel
 
 @Widget
 @ControlPanel
-// @Bind<Property>("air-conditioner", "target-temperature")
-class DoubleValueController : MiwuWidget<Int>()
+class DoubleValueController : NumericControl<Double>() {
+    override fun convert(value: Number) = value.toDouble()
+}

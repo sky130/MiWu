@@ -42,7 +42,7 @@ class MiotClientException(message: String, cause: Throwable? = null) :
             vararg obj: Any,
             cause: Throwable? = null
         ) = MiotClientException(
-            "Failed to execute action on device: $did, siid: $siid, aiid: $aiid, in: $obj",
+            "Failed to execute action on device: $did, siid: $siid, aiid: $aiid, input count: ${obj.size}",
             cause
         )
 

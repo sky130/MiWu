@@ -19,6 +19,7 @@ object AndroidTranslateHelper : TranslateHelper {
         "Relative Humidity" -> R.string.relative_humidity
         "Battery" -> R.string.battery
         "Pet Food Out" -> R.string.pet_food_out
+        "Card Insertion State" -> R.string.card_insertion_state
         "fan" -> R.string.fan
         "Clothes Drying" -> R.string.clothes_drying
         "Smart" -> R.string.Smart2

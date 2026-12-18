@@ -2,6 +2,7 @@ package miwu.widget
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import miwu.miot.model.spec.SpecAtt
+import miwu.support.api.WidgetObserver
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.manager.MiotDeviceManager
 import org.junit.Assert.assertEquals
@@ -88,7 +89,16 @@ class PowerDeviceTest {
         )
         val card = channel(2, "Card Switch", inserted, "card-switch:000078A4")
         val sensor = device("urn:miot-spec-v2:device:card-switch:0000A0AA:bymiot-sensor:2", card)
-        assertTrue(loadDeviceWidgets(sensor).none { it is SwitchButton })
+        val reading = loadDeviceWidgets(sensor).single() as ApplianceReading
+        val states = mutableListOf<String>()
+        reading.addObserver(object : WidgetObserver<String> {
+            override fun onUpdateValue(value: String) { states.add(value) }
+        })
+        reading.dispatchProperty(2, 1, false)
+        reading.dispatchProperty(2, 1, true)
+        assertEquals(listOf("未插卡", "已插卡"), states)
+        assertFalse(reading.allowWrite)
+        assertEquals(setOf(2 to 1), reading.propertyKeys())
 
         val models = listOf(
             "urn:miot-spec-v2:device:card-switch:0000A0AA:uwize-yzw16:1:0000C81B" to 2,

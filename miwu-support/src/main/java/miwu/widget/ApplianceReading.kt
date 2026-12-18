@@ -125,6 +125,7 @@ import miwu.support.MiwuWidget
 @Bind<Property>("motion-data", "current-step-count")
 @Bind<Property>("nas-memory-management", "storage-free-space")
 @Bind<Property>("water-use-details", "temperature")
+@Bind<Property>("card-switch", "card-insertion-state")
 class ApplianceReading : MiwuWidget<String>() {
     override val allowWrite get() = false
     override val isMultiAttribute = true
@@ -176,6 +177,7 @@ class ApplianceReading : MiwuWidget<String>() {
 
     private fun booleanText(name: String, state: Boolean) = when (name) {
         "on", "valve-switch" -> if (state) "已开启" else "已关闭"
+        "card-insertion-state" -> if (state) "已插卡" else "未插卡"
         "pressure-present-state" -> if (state) "有压力" else "无压力"
         "water-shortage-status" -> if (state) "缺水" else "不缺水"
         else -> null

@@ -28,6 +28,8 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     private class PublishedValue<T>(val value: T)
 
     protected val value get() = currentValue?.value
+    // 完成规格绑定后再筛选，避免无效候选参与布局、轮询和空态判断。
+    internal open val isAvailable: Boolean get() = true
     internal open val isActiveControl: Boolean get() = false
 
     override val siid get() = field.siid

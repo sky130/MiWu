@@ -1,7 +1,9 @@
 package miwu.support.manager
 
+import miwu.annotation.DeviceServices
 import miwu.annotation.LayoutBindingKind
 import miwu.annotation.ValueList
+import miwu.annotation.Widgets
 import miwu.annotation.widget.Body
 import miwu.annotation.widget.ControlPanel
 import miwu.annotation.widget.Footer
@@ -13,6 +15,7 @@ import miwu.miot.model.miot.MiotDevice
 import miwu.miot.model.spec.SpecAtt
 import miwu.support.MiwuLayout
 import miwu.support.MiwuWidget
+import miwu.support.generated.device.DeviceRegistry
 import miwu.support.generated.widget.ActionRegistry
 import miwu.support.generated.widget.LayoutRegistry
 import miwu.support.generated.widget.PropertyRegistry
@@ -27,12 +30,24 @@ import kotlin.reflect.KClass
 class WidgetLoader(
     device: MiotDevice,
     private val manager: MiotDeviceManager,
-    private val supportWidget: Set<MiwuWidgetClass>,
+    supportWidget: Set<MiwuWidgetClass>?,
     private val layout: MiwuWidgetLayout,
     private val icons: Icons,
     private val translateHelper: TranslateHelper,
 ) {
+    constructor(
+        device: MiotDevice,
+        manager: MiotDeviceManager,
+        layout: MiwuWidgetLayout,
+        icons: Icons,
+        translateHelper: TranslateHelper,
+    ) : this(device, manager, null, layout, icons, translateHelper)
+
     private val deviceType = Urn.parseFrom(requireNotNull(device.specType)).name
+    private val profile = DeviceRegistry.registry[deviceType]?.java
+    private val supportWidget = supportWidget ?: profile?.getAnnotation(Widgets::class.java)?.widgets
+        ?.mapTo(mutableSetOf()) { it.java.asSubclass(MiwuWidget::class.java) }.orEmpty()
+    private val allowedServices = profile?.getAnnotation(DeviceServices::class.java)?.additional?.toSet()?.plus(deviceType)
     private val logger = Logger.getLogger(WidgetLoader::class.java.name)
 
     inner class WidgetHolder(val widget: MiwuWidget<*>) {
@@ -44,23 +59,29 @@ class WidgetLoader(
         fun recycler() = widget.recycler()
     }
 
+    private fun acceptsService(service: SpecAtt.Service) = allowedServices == null ||
+        (service.type.startsWith(SERVICE_PREFIX) && service.name in allowedServices)
+
     fun loadWidgets(specAtt: SpecAtt): List<WidgetHolder> = buildList {
         val properties = mutableSetOf<Pair<Int, Int>>()
         val actions = mutableSetOf<Pair<Int, Int>>()
         for (service in specAtt.services) {
+            if (!acceptsService(service)) continue
             for (property in service.properties.orEmpty()) {
+                if (allowedServices != null && !property.type.startsWith(PROPERTY_PREFIX)) continue
                 val type = PropertyRegistry.registry[service.name to property.name] ?: continue
                 if (type.java !in supportWidget || !properties.add(service.iid to property.iid)) continue
                 createPropertyWidgets(type, service, property, specAtt).forEach { widget ->
-                    add(createHolder(widget, service, specAtt))
+                    if (widget.isAvailable) add(createHolder(widget, service, specAtt))
                 }
             }
             for (action in service.actions.orEmpty()) {
+                if (allowedServices != null && !action.type.startsWith(ACTION_PREFIX)) continue
                 val type = ActionRegistry.registry[service.name to action.name] ?: continue
                 if (type.java !in supportWidget || !actions.add(service.iid to action.iid)) continue
                 val widget = type.java.getDeclaredConstructor().newInstance()
                 configureAction(widget, service, action, specAtt)
-                add(createHolder(widget, service, specAtt))
+                if (widget.isAvailable) add(createHolder(widget, service, specAtt))
             }
         }
     }
@@ -116,12 +137,13 @@ class WidgetLoader(
         for (binding in bindings[parent::class].orEmpty()) {
             // 同名服务跟随父级实例，跨服务绑定只接受唯一匹配。
             val services = if (anchor.name == binding.service) listOf(anchor)
-                else specAtt.services.filter { it.name == binding.service }
+                else specAtt.services.filter { acceptsService(it) && it.name == binding.service }
             val (service, child) = when (binding.kind) {
                 LayoutBindingKind.PROPERTY -> {
                     val (service, property) = services.flatMap { service ->
                         service.properties.orEmpty().filter { it.name == binding.item }.map { service to it }
                     }.singleOrNull() ?: continue
+                    if (allowedServices != null && !property.type.startsWith(PROPERTY_PREFIX)) continue
                     val widget = binding.create()
                     if (!configureProperty(widget, service, property, specAtt)) continue
                     service to widget
@@ -130,6 +152,7 @@ class WidgetLoader(
                     val (service, action) = services.flatMap { service ->
                         service.actions.orEmpty().filter { it.name == binding.item }.map { service to it }
                     }.singleOrNull() ?: continue
+                    if (allowedServices != null && !action.type.startsWith(ACTION_PREFIX)) continue
                     service to binding.create().also { configureAction(it, service, action, specAtt) }
                 }
             }
@@ -206,5 +229,11 @@ class WidgetLoader(
         }
         if (regions.size > 1) logger.warning("$name 声明了多个页面区域，归入未分类区域")
         return regions.singleOrNull() ?: Region.UNKNOWN
+    }
+
+    private companion object {
+        const val SERVICE_PREFIX = "urn:miot-spec-v2:service:"
+        const val PROPERTY_PREFIX = "urn:miot-spec-v2:property:"
+        const val ACTION_PREFIX = "urn:miot-spec-v2:action:"
     }
 }

@@ -14,14 +14,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import miwu.annotation.Widgets
 import miwu.icon.Icons
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.model.miot.MiotDevice
 import miwu.miot.provider.MiotSpecAttrProvider
 import miwu.support.MiwuWidget
 import miwu.support.api.Cache
-import miwu.support.generated.device.DeviceRegistry
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.mock.DefaultMockMiotDeviceClient
 import miwu.support.mock.MockMiotDeviceClient
@@ -101,7 +99,7 @@ class MiotDeviceManagerImpl internal constructor(
         try {
             val spec = specLoader.load()
             val layout = MiwuWidgetLayout()
-            val loader = WidgetLoader(device, this, supportedWidgets(), layout, icons, translateHelper)
+            val loader = WidgetLoader(device, this, layout, icons, translateHelper)
             holders = loader.loadWidgets(spec)
             val client = miot ?: mockMiotDeviceClient(deviceUrn.name, batch.scope, spec, device).also {
                 ownedClient = it
@@ -158,12 +156,6 @@ class MiotDeviceManagerImpl internal constructor(
             mutableConnection.value = Connection.Idle
             mutableState.value = state
         }
-    }
-
-    private fun supportedWidgets(): Set<MiwuWidgetClass> {
-        val device = DeviceRegistry.registry[deviceUrn.name]?.java ?: return emptySet()
-        val widgets = device.getAnnotation(Widgets::class.java) ?: return emptySet()
-        return widgets.widgets.mapTo(mutableSetOf()) { it.java.asSubclass(MiwuWidget::class.java) }
     }
 
     private fun isCurrent(batch: Batch) = synchronized(lifecycleLock) { activeBatch === batch }

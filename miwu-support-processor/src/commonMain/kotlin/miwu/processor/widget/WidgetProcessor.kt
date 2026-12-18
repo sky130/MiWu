@@ -199,6 +199,13 @@ internal class WidgetProcessor(
         )
     }
 
+    private fun MutableMap<ServiceItem, ClassName>.register(key: ServiceItem, widget: ClassName) {
+        val previous = put(key, widget)
+        if (previous != null && previous != widget) {
+            logger.error("重复绑定 ${key.service}/${key.item}：$previous 与 $widget")
+        }
+    }
+
     private fun processBindings(
         bindings: List<BindingInfo>,
         className: ClassName,
@@ -208,8 +215,8 @@ internal class WidgetProcessor(
         bindings.forEach { binding ->
             val serviceItem = ServiceItem(binding.service, binding.item)
             when (binding.type) {
-                BindingType.PROPERTY -> propertyMappings[serviceItem] = className
-                BindingType.ACTION -> actionMappings[serviceItem] = className
+                BindingType.PROPERTY -> propertyMappings.register(serviceItem, className)
+                BindingType.ACTION -> actionMappings.register(serviceItem, className)
                 BindingType.UNKNOWN -> {
                     logger.warn("Unknown binding type for service: ${binding.service}, item: ${binding.item}")
                 }
@@ -230,10 +237,10 @@ internal class WidgetProcessor(
         try {
             services.forEachIndexed { index, service ->
                 if (index < properties.size && properties[index].isNotBlank()) {
-                    propertyMappings[ServiceItem(service, properties[index])] = className
+                    propertyMappings.register(ServiceItem(service, properties[index]), className)
                 }
                 if (index < actions.size && actions[index].isNotBlank()) {
-                    actionMappings[ServiceItem(service, actions[index])] = className
+                    actionMappings.register(ServiceItem(service, actions[index]), className)
                 }
             }
         } catch (e: Exception) {

@@ -1,6 +1,8 @@
 package miwu.device
 
 import miwu.annotation.Device
+import miwu.annotation.Mock
+import miwu.mock.ProgramApplianceMockClient
 import miwu.annotation.DeviceServices
 import miwu.annotation.Widgets
 import miwu.support.MiwuDevice
@@ -11,6 +13,7 @@ import miwu.widget.SwitchBar
 
 // 程序型家电只看进度，启动、预约等操作留在米家完成。
 @Device("washer")
+@Mock(ProgramApplianceMockClient::class)
 @Device("dryer")
 @Device("clothes-dryer")
 @Device("dishwasher")

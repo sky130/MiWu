@@ -48,6 +48,35 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class MiotDeviceManagerTest {
     @Test
+    fun forceMockBuildWorksWithoutARealDeviceClient() = runTest {
+        val spec = motorSpec()
+        val device = MiotDevice(
+            bssid = "", comFlag = 0, did = "device", extra = MiotDevice.Extra(),
+            freqFlag = false, isOnline = true, latitude = "", longitude = "", mac = "",
+            model = "test.motor", name = "Motor", orderTime = 0, permitLevel = 0,
+            pid = 0, specType = spec.type, token = "", uid = 1,
+        )
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val manager = requireNotNull(MiotDeviceManager.build(
+            miot = null,
+            specAttrProvider = TestSpecProvider { Result.success(spec) },
+            device = device,
+            icons = noIcons,
+            cache = TestCache,
+            translateHelper = IdentityTranslator,
+            uiDispatcher = dispatcher,
+            workDispatcher = dispatcher,
+            forceMock = true,
+        ))
+
+        manager.init()
+        runCurrent()
+        assertTrue(manager.state.value is State.Ready)
+        manager.stop()
+        runCurrent()
+    }
+
+    @Test
     fun motorControlsCoordinateWithoutAndroidAndShareOnePropertyRead() = runTest {
         val variants = listOf(
             Triple("curtain", CurtainLayout::class, listOf("open", "close")),

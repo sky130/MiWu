@@ -115,10 +115,11 @@ abstract class MiotDeviceManager {
             translateHelper: TranslateHelper,
             dispatcher: CoroutineDispatcher = Dispatchers.Default,
             callback: Callback? = null,
+            forceMock: Boolean = false,
         ): MiotDeviceManager? {
             return build(
                 miot, specAttrProvider, device, icons, cache, translateHelper,
-                dispatcher, Dispatchers.Default, callback
+                dispatcher, Dispatchers.Default, callback, forceMock
             )
         }
 
@@ -132,17 +133,19 @@ abstract class MiotDeviceManager {
             uiDispatcher: CoroutineDispatcher,
             workDispatcher: CoroutineDispatcher,
             callback: Callback? = null,
+            forceMock: Boolean = false,
         ): MiotDeviceManager? {
             val specType = device.specType ?: return null
             val isMockDevice = specType.startsWith(MOCK_PREFIX)
-            if (!isMockDevice && miot == null) return null
+            val useMock = forceMock || isMockDevice
+            if (!useMock && miot == null) return null
             val device =
                 if (isMockDevice) device.copy(specType = specType.substring(MOCK_PREFIX.length))
                 else device
             val deviceUrn = runCatching { Urn.parseFrom(requireNotNull(device.specType)) }
                 .getOrNull()?.takeIf { it.type == "device" } ?: return null
             return MiotDeviceManagerImpl(
-                if (isMockDevice) null else miot,
+                if (useMock) null else miot,
                 specAttrProvider,
                 device,
                 icons,

@@ -5,7 +5,9 @@ import miwu.miot.model.spec.SpecAtt
 import miwu.support.MiwuWidget
 import miwu.support.api.WidgetObserver
 import org.junit.Assert.assertEquals
+import miwu.support.generated.device.DeviceRegistry
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,8 +42,48 @@ class VisionDeviceTest {
                 2,
                 "indicator-light:00007803:miot-hhh:1",
                 property(1, "on:00000006:miot-hhh:1", "bool", readWrite),
-                property(2, "brightness:0000000D:miot-hhh:1", "uint8", readWrite, valueRange = listOf(1, 100, 1)),
-                property(3, "color-temperature:0000000F:miot-hhh:1", "uint32", readWrite, valueRange = listOf(1000, 10000, 1)),
+                property(
+                    2,
+                    "mode:00000008:miot-hhh:1",
+                    "uint8",
+                    readWrite,
+                    valueList = listOf(SpecAtt.Property.Value("AutoBJQWE", 0)),
+                ),
+                property(
+                    3,
+                    "brightness:0000000D:miot-hhh:1",
+                    "uint8",
+                    readWrite,
+                    valueRange = listOf(1, 100, 1),
+                ),
+                property(
+                    4,
+                    "color:0000000E:miot-hhh:1",
+                    "uint32",
+                    readWrite,
+                    valueRange = listOf(0, 16777215, 1),
+                ),
+                property(
+                    5,
+                    "color-temperature:0000000F:miot-hhh:1",
+                    "uint32",
+                    readWrite,
+                    valueRange = listOf(1000, 10000, 1),
+                ),
+                property(
+                    6,
+                    "flow:00000010:miot-hhh:1",
+                    "uint8",
+                    readWrite,
+                    valueList = listOf(SpecAtt.Property.Value("Auto", 0)),
+                ),
+                property(
+                    7,
+                    "saturability:00000011:miot-hhh:1",
+                    "uint8",
+                    readWrite,
+                    valueRange = listOf(0, 100, 1),
+                ),
             ),
             service(
                 3,
@@ -59,10 +101,35 @@ class VisionDeviceTest {
             ),
         )
 
-        assertEquals(setOf(2 to 1, 2 to 2, 2 to 3, 3 to 1), widgets.flatMap { it.propertyKeys() }.toSet())
+        assertEquals(
+            setOf(2 to 1, 2 to 2, 2 to 3, 2 to 4, 2 to 5, 2 to 6, 2 to 7, 3 to 1),
+            widgets.flatMap { it.propertyKeys() }.toSet(),
+        )
         assertTrue(widgets.all { !it.allowWrite && it.aiid < 0 })
         assertEquals("50", widgets.reading("brightness").display(50))
+        assertEquals("Auto", widgets.reading("flow").display(0))
         assertEquals("Idle", widgets.filterIsInstance<ApplianceReading>().single().display(1))
+    }
+
+    @Test
+    fun devicesWithoutSafeStandardReadingsRemainUnregistered() {
+        assertNull(DeviceRegistry.registry["photography-video"])
+        assertNull(DeviceRegistry.registry["ir-remote-control"])
+        assertTrue(
+            loadDeviceWidgets(
+                SpecAtt(
+                    "photography-video",
+                    listOf(
+                        service(
+                            1,
+                            "device-information:00007801:miot-savr1:1",
+                            property(1, "manufacturer:00000001:miot-savr1:1", "string"),
+                        ),
+                    ),
+                    "urn:miot-spec-v2:device:photography-video:0000A0B9:miot-savr1:1",
+                ).apply { initVariable() },
+            ).isEmpty(),
+        )
     }
 
     @Test

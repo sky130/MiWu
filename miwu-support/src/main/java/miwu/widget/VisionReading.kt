@@ -43,8 +43,8 @@ class VisionReading : MiwuWidget<String>() {
             "bool" -> (value as? Boolean)?.let { if (it) "已开启" else "已关闭" }
             "float" -> value.numberText()
             else -> {
-                val number = value as? Number ?: return publishValue("--")
-                if (!number.toDouble().isFinite() || number.toDouble() % 1.0 != 0.0) {
+                val number = value as? Number
+                if (number == null || !number.toDouble().isFinite() || number.toDouble() % 1.0 != 0.0) {
                     null
                 } else {
                     valueList.singleOrNull { it.value.toDouble() == number.toDouble() }
@@ -59,7 +59,7 @@ class VisionReading : MiwuWidget<String>() {
     private fun Any.numberText(): String? {
         val number = this as? Number ?: return null
         val value = number.toDouble()
-        return value.takeIf(Double::isFinite)?.toString()?.removeSuffix(".0")
+        return value.takeIf { it.isFinite() }?.toString()?.removeSuffix(".0")
     }
 
     private companion object {

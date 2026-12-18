@@ -79,7 +79,7 @@ import miwu.support.MiwuWidget
 @Bind<Property>("plant-monitor", "temperature")
 @Bind<Property>("plant-monitor", "relative-humidity")
 @Bind<Property>("plant-monitor", "illumination")
-@Bind<Property>("plant-monitor", "water-level-status")
+@Bind<Property>("plant-monitor", "soil-ec")
 @Bind<Property>("pet-feeder", "pet-food-left-level")
 @Bind<Property>("pet-drinking-fountain", "status")
 @Bind<Property>("pet-drinking-fountain", "water-shortage-status")
@@ -131,18 +131,25 @@ class ApplianceReading : MiwuWidget<String>() {
     override val isMultiAttribute = true
 
     internal override fun accepts(property: SpecProperty): Boolean {
-        if ("read" !in property.access) return false
+        if ("read" !in property.access || !property.type.startsWith("urn:miot-spec-v2:property:")) return false
+        if (property.source != null || !property.gattAccess.isNullOrEmpty()) return false
+        if (!property.hasExpectedStandardType()) return false
         if (property.format == "bool") return booleanText(property.name, true) != null
         if (!property.valueList.isNullOrEmpty()) return property.isInteger()
         if (property.format != "float" && !property.isInteger()) return false
         return when (property.name) {
             "working-time", "left-time", "exercise-time" -> property.unit == "seconds" || property.unit == "minutes"
             "temperature", "water-temperature", "illumination", "relative-humidity", "current-step-count",
-            "connected-device-number", "tds-out", "jump-count", "volume" -> true
+            "connected-device-number", "tds-out", "jump-count", "volume", "soil-ec" -> true
             "storage-free-space" -> property.unit == "MByte"
             "battery-level", "ble-battery-level" -> property.unit == "percentage"
             else -> false
         }
+    }
+
+    private fun SpecProperty.hasExpectedStandardType(): Boolean {
+        val expected = STANDARD_PROPERTY_TYPES[name] ?: return true
+        return type == expected || type.startsWith("$expected:")
     }
 
     private val peers by lazy {
@@ -181,5 +188,21 @@ class ApplianceReading : MiwuWidget<String>() {
         "pressure-present-state" -> if (state) "有压力" else "无压力"
         "water-shortage-status" -> if (state) "缺水" else "不缺水"
         else -> null
+    }
+
+    private companion object {
+        val STANDARD_PROPERTY_TYPES = mapOf(
+            "battery-level" to "urn:miot-spec-v2:property:battery-level:00000014",
+            "charging-state" to "urn:miot-spec-v2:property:charging-state:00000015",
+            "temperature" to "urn:miot-spec-v2:property:temperature:00000020",
+            "relative-humidity" to "urn:miot-spec-v2:property:relative-humidity:0000000C",
+            "illumination" to "urn:miot-spec-v2:property:illumination:0000004E",
+            "soil-ec" to "urn:miot-spec-v2:property:soil-ec:00000084",
+            "status" to "urn:miot-spec-v2:property:status:00000007",
+            "water-shortage-status" to "urn:miot-spec-v2:property:water-shortage-status:00000366",
+            "on" to "urn:miot-spec-v2:property:on:00000006",
+            "volume" to "urn:miot-spec-v2:property:volume:00000013",
+            "ride-status" to "urn:miot-spec-v2:property:ride-status:00000387",
+        )
     }
 }

@@ -13,6 +13,10 @@ object ValueUnit {
      * 将计量单位转换为翻译后的计量单位
      */
     fun from(unit: String) = when (unit) {
+        "none" -> ""
+        "MByte" -> "MB"
+        "μg/m3" -> "μg/m³"
+        "mg/m3" -> "mg/m³"
         Celsius -> "°C"
         Fahrenheit -> "°F"
         Second -> "s"

@@ -2,6 +2,7 @@ package miwu.widget
 
 import miwu.annotation.*
 import miwu.annotation.widget.*
+import miwu.miot.model.spec.SpecProperty
 import miwu.support.MiwuWidget
 
 @Widget
@@ -16,5 +17,10 @@ import miwu.support.MiwuWidget
 @Bind<Property>("power-consumption", "electric-current")
 @Bind<Property>("power-consumption", "voltage")
 class Text : MiwuWidget<String>() {
-    override fun onBoundValue(value: Any) = publishValue(value.toString())
+    internal override fun accepts(property: SpecProperty) = "read" in property.access &&
+        (property.isInteger() || property.format == "float") && property.valueList.isNullOrEmpty()
+
+    override fun onBoundValue(value: Any) {
+        publishValue(if (value is Number && value.toDouble().isFinite()) value.toString() else "--")
+    }
 }

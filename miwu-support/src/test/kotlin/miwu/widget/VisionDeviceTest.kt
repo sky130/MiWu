@@ -4,8 +4,8 @@ import kotlinx.serialization.json.Json
 import miwu.miot.model.spec.SpecAtt
 import miwu.support.MiwuWidget
 import miwu.support.api.WidgetObserver
-import org.junit.Assert.assertEquals
 import miwu.support.generated.device.DeviceRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -54,6 +54,7 @@ class VisionDeviceTest {
                     "brightness:0000000D:miot-hhh:1",
                     "uint8",
                     readWrite,
+                    unit = "percentage",
                     valueRange = listOf(1, 100, 1),
                 ),
                 property(
@@ -61,6 +62,7 @@ class VisionDeviceTest {
                     "color:0000000E:miot-hhh:1",
                     "uint32",
                     readWrite,
+                    unit = "rgb",
                     valueRange = listOf(0, 16777215, 1),
                 ),
                 property(
@@ -68,6 +70,7 @@ class VisionDeviceTest {
                     "color-temperature:0000000F:miot-hhh:1",
                     "uint32",
                     readWrite,
+                    unit = "kelvin",
                     valueRange = listOf(1000, 10000, 1),
                 ),
                 property(
@@ -82,6 +85,7 @@ class VisionDeviceTest {
                     "saturability:00000011:miot-hhh:1",
                     "uint8",
                     readWrite,
+                    unit = "percentage",
                     valueRange = listOf(0, 100, 1),
                 ),
             ),
@@ -158,7 +162,7 @@ class VisionDeviceTest {
                       "type": "urn:miot-spec-v2:property:human-detection:000001B0:miot-23:1",
                       "description": "Human Detection",
                       "format": "bool",
-                      "access": [],
+                      "access": ["read"],
                       "gatt-access": ["read"]
                     }
                   ],
@@ -214,6 +218,7 @@ class VisionDeviceTest {
         type: String,
         format: String,
         access: List<String> = readOnly,
+        unit: String? = null,
         valueList: List<SpecAtt.Property.Value>? = null,
         valueRange: List<Any>? = null,
     ) = SpecAtt.Property(
@@ -222,6 +227,7 @@ class VisionDeviceTest {
         format = format,
         iid = iid,
         type = "urn:miot-spec-v2:property:$type",
+        unit = unit,
         valueList = valueList,
         valueRange = valueRange,
     )

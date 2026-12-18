@@ -1,5 +1,7 @@
 package miwu.widget
 
+import kotlin.math.abs
+import kotlin.math.round
 import miwu.annotation.Bind
 import miwu.annotation.Property
 import miwu.annotation.Widget
@@ -26,8 +28,34 @@ class VisionReading : MiwuWidget<String>() {
     override val allowWrite get() = false
 
     internal override fun accepts(property: SpecProperty): Boolean {
-        if (!property.type.startsWith(PROPERTY_PREFIX) || "read" !in property.access) return false
-        return property.format == "bool" || property.isInteger() || property.format == "float"
+        if ("read" !in property.access || property.source != null || !property.gattAccess.isNullOrEmpty()) {
+            return false
+        }
+        val expectedType = STANDARD_PROPERTY_TYPES[property.name] ?: return false
+        if (property.type != expectedType && !property.type.startsWith("$expectedType:")) return false
+        return when (property.name) {
+            "face-detection-switch", "pet-detection-switch", "hand-gesture-detection-switch",
+            "human-detection", "move-detection", "babycry-detection-switch", "on" ->
+                property.format == "bool" && property.valueList.isNullOrEmpty()
+
+            "mode" -> property.format == "uint8" && property.unit == null &&
+                !property.valueList.isNullOrEmpty()
+
+            "flow" -> property.format == "uint8" && property.unit == null &&
+                !property.valueList.isNullOrEmpty()
+
+            "brightness", "saturability" -> property.format == "uint8" &&
+                property.unit == "percentage" && property.valueList.isNullOrEmpty() &&
+                property.parsedValueRange != null
+
+            "color" -> property.format == "uint32" && property.unit == "rgb" &&
+                property.valueList.isNullOrEmpty() && property.parsedValueRange != null
+
+            "color-temperature" -> property.format == "uint32" && property.unit == "kelvin" &&
+                property.valueList.isNullOrEmpty() && property.parsedValueRange != null
+
+            else -> false
+        }
     }
 
     val label: String
@@ -39,30 +67,51 @@ class VisionReading : MiwuWidget<String>() {
 
     override fun onBoundValue(value: Any) {
         val property = field.boundProperty
-        val text = when (property?.format) {
-            "bool" -> (value as? Boolean)?.let { if (it) "已开启" else "已关闭" }
-            "float" -> value.numberText()
-            else -> {
+        val text = when {
+            property?.format == "bool" -> (value as? Boolean)?.let { if (it) "已开启" else "已关闭" }
+            property == null -> null
+            valueList.isNotEmpty() -> {
                 val number = value as? Number
-                if (number == null || !number.toDouble().isFinite() || number.toDouble() % 1.0 != 0.0) {
-                    null
-                } else {
-                    valueList.singleOrNull { it.value.toDouble() == number.toDouble() }
+                number?.takeIf { isValidNumber(property, it) }?.let { raw ->
+                    valueList.singleOrNull { it.value.toDouble() == raw.toDouble() }
                         ?.let { it.descriptionTranslation.ifBlank { it.description } }
-                        ?: number.toString().removeSuffix(".0")
                 }
+            }
+
+            else -> (value as? Number)?.takeIf { isValidNumber(property, it) }?.let {
+                it.toString().removeSuffix(".0")
             }
         }
         publishValue(text?.takeIf(String::isNotBlank) ?: "--")
     }
 
-    private fun Any.numberText(): String? {
-        val number = this as? Number ?: return null
-        val value = number.toDouble()
-        return value.takeIf { it.isFinite() }?.toString()?.removeSuffix(".0")
+    private fun isValidNumber(property: SpecProperty, value: Number): Boolean {
+        val number = value.toDouble()
+        if (!number.isFinite() || property.isInteger() && number % 1.0 != 0.0) return false
+        val range = property.parsedValueRange ?: return true
+        val min = range.min.toDouble()
+        val max = range.max.toDouble()
+        val step = range.step.toDouble()
+        val position = (number - min) / step
+        return number in min..max && abs(position - round(position)) < RANGE_TOLERANCE
     }
 
     private companion object {
-        const val PROPERTY_PREFIX = "urn:miot-spec-v2:property:"
+        const val RANGE_TOLERANCE = 1e-9
+        val STANDARD_PROPERTY_TYPES = mapOf(
+            "face-detection-switch" to "urn:miot-spec-v2:property:face-detection-switch:000001AC",
+            "pet-detection-switch" to "urn:miot-spec-v2:property:pet-detection-switch:000001AD",
+            "hand-gesture-detection-switch" to "urn:miot-spec-v2:property:hand-gesture-detection-switch:000001AE",
+            "human-detection" to "urn:miot-spec-v2:property:human-detection:000001B0",
+            "move-detection" to "urn:miot-spec-v2:property:move-detection:000001B1",
+            "babycry-detection-switch" to "urn:miot-spec-v2:property:babycry-detection-switch:000001B2",
+            "on" to "urn:miot-spec-v2:property:on:00000006",
+            "mode" to "urn:miot-spec-v2:property:mode:00000008",
+            "brightness" to "urn:miot-spec-v2:property:brightness:0000000D",
+            "color" to "urn:miot-spec-v2:property:color:0000000E",
+            "color-temperature" to "urn:miot-spec-v2:property:color-temperature:0000000F",
+            "flow" to "urn:miot-spec-v2:property:flow:00000010",
+            "saturability" to "urn:miot-spec-v2:property:saturability:00000011",
+        )
     }
 }

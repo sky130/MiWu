@@ -1,11 +1,12 @@
 package miwu.device
 
+import miwu.annotation.Device
+import miwu.annotation.DeviceServices
+import miwu.annotation.Widgets
 import miwu.support.MiwuDevice
-import miwu.annotation.*
-import miwu.widget.*
+import miwu.widget.PowerSwitchButton
 
 @Device("switch")
-@Widgets(
-    SwitchButton::class
-)
+@DeviceServices
+@Widgets(PowerSwitchButton::class)
 class Switch : MiwuDevice()

@@ -7,6 +7,7 @@ import miwu.annotation.widget.*
 @Body
 @Bind<Property>("air-conditioner", "on")
 @Bind<Property>("air-purifier", "on")
-class SwitchButton : SwitchControl() {
+open class SwitchButton : SwitchControl() {
     override val icon get() = Icons.Power
+    open val title get() = descriptionTranslation
 }

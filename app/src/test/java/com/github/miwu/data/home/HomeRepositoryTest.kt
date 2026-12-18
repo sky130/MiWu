@@ -1,5 +1,6 @@
 package com.github.miwu.data.home
 
+import com.github.miwu.BuildConfig
 import com.github.miwu.domain.gateway.MiotClientFactory
 import com.github.miwu.domain.model.DeviceMetadata
 import com.github.miwu.domain.model.LoginState
@@ -104,7 +105,11 @@ class HomeRepositoryTest {
         runCurrent()
 
         val current = checkNotNull(repository.currentHome.value.getOrNull())
-        assertTrue(current.devices.any { it.did.startsWith("mock-") })
+        if (BuildConfig.DEBUG) {
+            assertTrue(current.devices.any { it.did.startsWith("mock-") })
+        } else {
+            assertTrue(current.devices.none { it.did.startsWith("mock-") })
+        }
     }
 
     @Test

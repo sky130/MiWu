@@ -1,5 +1,6 @@
 package com.github.miwu.ui.about
 
+import com.github.miwu.BuildConfig
 import com.github.miwu.domain.repository.SettingsRepository
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,8 +15,13 @@ class DeveloperViewModelTest {
         assertFalse(viewModel.mockModeEnabled)
 
         viewModel.setMockModeEnabled(true)
-        assertTrue(settings.mockModeEnabled)
-        assertTrue(viewModel.mockModeEnabled)
+        if (BuildConfig.DEBUG) {
+            assertTrue(settings.mockModeEnabled)
+            assertTrue(viewModel.mockModeEnabled)
+        } else {
+            assertFalse(settings.mockModeEnabled)
+            assertFalse(viewModel.mockModeEnabled)
+        }
 
         viewModel.setMockModeEnabled(false)
         assertFalse(settings.mockModeEnabled)

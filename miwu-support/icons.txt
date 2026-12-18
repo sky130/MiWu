@@ -20,6 +20,8 @@ Fan
 Sleep
 Favorite
 Brightness
+Volume
+Mute
 FanLevel
 Clean
 Charge

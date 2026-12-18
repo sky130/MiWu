@@ -206,6 +206,23 @@ class DeviceControlTest {
     private fun vacuumAction(id: Int, name: String) =
         SpecAtt.Action(name, id, emptyList(), emptyList(), "urn:miot-spec-v2:action:$name:00002800")
 
+    @Test
+    fun vacuumCleanerUsesOnlyArgumentFreeDustCollectionPair() {
+        val status = property("status", 2, 1 to "Idle", 6 to "DustCollection")
+        val vacuum = service("vacuum-cleaner", 2, listOf(status)).copy(actions = listOf(
+            SpecAtt.Action("start-dust-arrest", 1, emptyList(), emptyList(), "urn:miot-spec-v2:action:start-dust-arrest:00002800"),
+            SpecAtt.Action("stop-dust-arrest", 2, emptyList(), emptyList(), "urn:miot-spec-v2:action:stop-dust-arrest:00002801"),
+        ))
+        val spec = SpecAtt("test", listOf(vacuum), "urn:miot-spec-v2:device:vacuum-cleaner:0000A06B:xiaomi-g40m:2").apply { initVariable() }
+        val button = loadDeviceWidgets(spec).filterIsInstance<DustCollectionButton>().single()
+        button.bind(manager)
+        assertTrue(button.canPress)
+        button.dispatchProperty(2, 2, 6)
+        assertTrue(button.replayed() == true)
+        button.press()
+        assertEquals(listOf(2 to 2), manager.actions)
+    }
+
     private fun <T> MiwuWidget<T>.replayed(): T? {
         var replayed: T? = null
         replayValue(object : WidgetObserver<T> {

@@ -6,6 +6,7 @@ import miwu.annotation.Widgets
 import miwu.support.MiwuDevice
 import miwu.widget.ApplianceReading
 import miwu.widget.Text
+import miwu.widget.DustCollectionButton
 
 @Device("lock")
 @Device("safe-box")
@@ -23,7 +24,7 @@ class DoorMonitor : MiwuDevice()
 @Device("sphygmomanometer")
 @Device("garbage-can")
 @DeviceServices("battery")
-@Widgets(ApplianceReading::class)
+@Widgets(ApplianceReading::class, DustCollectionButton::class)
 class BatteryAppliance : MiwuDevice()
 
 @Device("weather-sensor")

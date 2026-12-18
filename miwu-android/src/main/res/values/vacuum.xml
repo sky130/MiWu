@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vacuum_start_sweeping">开始清扫</string>
+    <string name="vacuum_pause_sweeping">暂停清扫</string>
+    <string name="vacuum_stop_sweeping">结束清扫</string>
+    <string name="vacuum_return_to_dock">返回充电</string>
+</resources>

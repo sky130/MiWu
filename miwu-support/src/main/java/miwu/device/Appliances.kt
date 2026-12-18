@@ -1,0 +1,84 @@
+package miwu.device
+
+import miwu.annotation.Device
+import miwu.annotation.DeviceServices
+import miwu.annotation.Widgets
+import miwu.support.MiwuDevice
+import miwu.widget.ApplianceReading
+import miwu.widget.FanController
+import miwu.widget.PowerSwitchButton
+import miwu.widget.SwitchBar
+
+// 程序型家电只看进度，启动、预约等操作留在米家完成。
+@Device("washer")
+@Device("dryer")
+@Device("clothes-dryer")
+@Device("dishwasher")
+@Device("sterilizer")
+@Device("fruit-vegetable-purifier")
+@Device("air-fryer")
+@Device("cooker")
+@Device("induction-cooker")
+@Device("pressure-cooker")
+@Device("cooking-machine")
+@Device("multifunction-cooking-pot")
+@Device("microwave-oven")
+@Device("oven")
+@Device("electric-steamer")
+@Device("juicer")
+@Device("health-pot")
+@Device("baby-bottle-warmer")
+@DeviceServices
+@Widgets(ApplianceReading::class)
+class TimedAppliance : MiwuDevice()
+
+@Device("kettle")
+@Device("coffee-machine")
+@Device("ice-maker")
+@Device("water-dispenser")
+@Device("water-heater")
+@Device("water-softener")
+@Device("water-faucet")
+@Device("shower")
+@Device("teabar")
+@Device("boiler")
+@DeviceServices
+@Widgets(ApplianceReading::class)
+class WaterAppliance : MiwuDevice()
+
+@Device("water-purifier")
+@DeviceServices("tds-sensor")
+@Widgets(ApplianceReading::class)
+class WaterPurifier : MiwuDevice()
+
+@Device("fridge")
+@DeviceServices("fridge-chamber")
+@Widgets(ApplianceReading::class)
+class Fridge : MiwuDevice()
+
+@Device("integrated-stove")
+@Device("smart-stove")
+@DeviceServices("kitchen-stove")
+@Widgets(ApplianceReading::class)
+class Stove : MiwuDevice()
+
+@Device("hood")
+@DeviceServices("fan-control")
+@Widgets(SwitchBar::class, FanController::class)
+class Hood : MiwuDevice()
+
+@Device("bath-heater")
+@Device("mirror")
+@DeviceServices("light")
+@Widgets(SwitchBar::class)
+class IntegratedLight : MiwuDevice()
+
+@Device("control-panel")
+@DeviceServices("switch")
+@Widgets(PowerSwitchButton::class)
+class ControlPanel : MiwuDevice()
+
+@Device("mosquito-dispeller")
+@DeviceServices
+@Widgets(SwitchBar::class)
+class MosquitoDispeller : MiwuDevice()

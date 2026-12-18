@@ -1,0 +1,183 @@
+package miwu.widget
+
+import miwu.annotation.Bind
+import miwu.annotation.Property
+import miwu.annotation.Widget
+import miwu.annotation.widget.Header
+import miwu.miot.model.spec.SpecProperty
+import miwu.support.MiwuWidget
+
+/** 只读的状态、进度与测量值。服务范围由每组设备的 DeviceServices 决定。 */
+@Widget
+@Header
+@Bind<Property>("washer", "status")
+@Bind<Property>("washer", "left-time")
+@Bind<Property>("dryer", "status")
+@Bind<Property>("dryer", "left-time")
+@Bind<Property>("clothes-dryer", "on")
+@Bind<Property>("clothes-dryer", "left-time")
+@Bind<Property>("dishwasher", "status")
+@Bind<Property>("dishwasher", "left-time")
+@Bind<Property>("sterilizer", "status")
+@Bind<Property>("sterilizer", "left-time")
+@Bind<Property>("fruit-vegetable-purifier", "status")
+@Bind<Property>("fruit-vegetable-purifier", "left-time")
+@Bind<Property>("air-fryer", "status")
+@Bind<Property>("air-fryer", "left-time")
+@Bind<Property>("cooker", "status")
+@Bind<Property>("cooker", "left-time")
+@Bind<Property>("induction-cooker", "status")
+@Bind<Property>("induction-cooker", "left-time")
+@Bind<Property>("pressure-cooker", "status")
+@Bind<Property>("pressure-cooker", "left-time")
+@Bind<Property>("cooking-machine", "status")
+@Bind<Property>("cooking-machine", "left-time")
+@Bind<Property>("multifunction-cooking-pot", "status")
+@Bind<Property>("multifunction-cooking-pot", "left-time")
+@Bind<Property>("microwave-oven", "status")
+@Bind<Property>("microwave-oven", "left-time")
+@Bind<Property>("oven", "status")
+@Bind<Property>("oven", "left-time")
+@Bind<Property>("electric-steamer", "status")
+@Bind<Property>("electric-steamer", "left-time")
+@Bind<Property>("juicer", "status")
+@Bind<Property>("juicer", "left-time")
+@Bind<Property>("health-pot", "status")
+@Bind<Property>("health-pot", "left-time")
+@Bind<Property>("baby-bottle-warmer", "status")
+@Bind<Property>("baby-bottle-warmer", "temperature")
+@Bind<Property>("kettle", "status")
+@Bind<Property>("kettle", "temperature")
+@Bind<Property>("coffee-machine", "status")
+@Bind<Property>("coffee-machine", "temperature")
+@Bind<Property>("ice-maker", "status")
+@Bind<Property>("water-dispenser", "status")
+@Bind<Property>("water-dispenser", "temperature")
+@Bind<Property>("water-heater", "status")
+@Bind<Property>("water-heater", "temperature")
+@Bind<Property>("water-purifier", "status")
+@Bind<Property>("tds-sensor", "tds-out")
+@Bind<Property>("water-softener", "status")
+@Bind<Property>("water-faucet", "temperature")
+@Bind<Property>("shower", "water-temperature")
+@Bind<Property>("teabar", "status")
+@Bind<Property>("teabar", "temperature")
+@Bind<Property>("boiler", "status")
+@Bind<Property>("fridge-chamber", "temperature")
+@Bind<Property>("kitchen-stove", "status")
+@Bind<Property>("smart-stove", "status")
+@Bind<Property>("door", "door-state")
+@Bind<Property>("battery", "battery-level")
+@Bind<Property>("battery", "charging-state")
+@Bind<Property>("vacuum-cleaner", "status")
+@Bind<Property>("mopping-machine", "status")
+@Bind<Property>("video-doorbell", "status")
+@Bind<Property>("laptop", "status")
+@Bind<Property>("pressure-sensor", "pressure-present-state")
+@Bind<Property>("garbage-can", "status")
+@Bind<Property>("rain-sensor", "rain-status")
+@Bind<Property>("plant-monitor", "temperature")
+@Bind<Property>("plant-monitor", "relative-humidity")
+@Bind<Property>("plant-monitor", "illumination")
+@Bind<Property>("plant-monitor", "water-level-status")
+@Bind<Property>("pet-feeder", "pet-food-left-level")
+@Bind<Property>("pet-drinking-fountain", "status")
+@Bind<Property>("pet-drinking-fountain", "water-shortage-status")
+@Bind<Property>("cat-toilet", "status")
+@Bind<Property>("fish-tank", "temperature")
+@Bind<Property>("router", "connected-device-number")
+@Bind<Property>("repeater", "connected-device-number")
+@Bind<Property>("treadmill", "working-time")
+@Bind<Property>("treadmill", "current-step-count")
+@Bind<Property>("walking-pad", "working-time")
+@Bind<Property>("walking-pad", "current-step-count")
+@Bind<Property>("electric-blanket", "on")
+@Bind<Property>("germicidal-lamp", "on")
+@Bind<Property>("electronic-valve", "valve-switch")
+@Bind<Property>("charging-pile", "status")
+@Bind<Property>("garbage-disposal", "on")
+@Bind<Property>("towel-rack", "temperature")
+@Bind<Property>("foot-bath", "temperature")
+@Bind<Property>("foot-bath", "left-time")
+@Bind<Property>("table", "status")
+@Bind<Property>("chair", "status")
+@Bind<Property>("bed", "mode")
+@Bind<Property>("sofa", "mode")
+@Bind<Property>("pillow", "status")
+@Bind<Property>("toilet", "mode")
+@Bind<Property>("sleep-monitor", "sleep-state")
+@Bind<Property>("massage", "status")
+@Bind<Property>("phone-holder", "status")
+@Bind<Property>("alertor", "status")
+@Bind<Property>("sphygmomanometer", "status")
+@Bind<Property>("jump-rope", "jump-count")
+@Bind<Property>("jump-rope", "exercise-time")
+@Bind<Property>("stationary-bicycle", "workout-status")
+@Bind<Property>("stationary-bicycle", "exercise-time")
+@Bind<Property>("gateway", "on")
+@Bind<Property>("pump", "on")
+@Bind<Property>("doorbell", "volume")
+@Bind<Property>("printer", "status")
+@Bind<Property>("moxibustion", "temperature")
+@Bind<Property>("moxibustion", "left-time")
+@Bind<Property>("safety-seat", "ride-status")
+@Bind<Property>("ble-battery", "ble-battery-level")
+@Bind<Property>("motion-data", "current-step-count")
+@Bind<Property>("nas-memory-management", "storage-free-space")
+@Bind<Property>("water-use-details", "temperature")
+class ApplianceReading : MiwuWidget<String>() {
+    override val allowWrite get() = false
+    override val isMultiAttribute = true
+
+    internal override fun accepts(property: SpecProperty): Boolean {
+        if ("read" !in property.access) return false
+        if (property.format == "bool") return booleanText(property.name, true) != null
+        if (!property.valueList.isNullOrEmpty()) return property.isInteger()
+        if (property.format != "float" && !property.isInteger()) return false
+        return when (property.name) {
+            "working-time", "left-time", "exercise-time" -> property.unit == "seconds" || property.unit == "minutes"
+            "temperature", "water-temperature", "illumination", "relative-humidity", "current-step-count",
+            "connected-device-number", "tds-out", "jump-count", "volume" -> true
+            "storage-free-space" -> property.unit == "MByte"
+            "battery-level", "ble-battery-level" -> property.unit == "percentage"
+            else -> false
+        }
+    }
+
+    private val peers by lazy {
+        miotSpecAtt.services.filter { service ->
+            service.name == serviceName && service.type.startsWith("urn:miot-spec-v2:service:") &&
+                service.properties.orEmpty().any { it.name == propertyName && accepts(it) }
+        }
+    }
+
+    val label: String
+        get() {
+            if (serviceName != "fridge-chamber" && peers.size <= 1) return descriptionTranslation
+            val name = serviceDescriptionTranslation.ifBlank { serviceDescription }
+            val repeated = peers.count { it.descriptionTranslation == serviceDescriptionTranslation } > 1
+            val channel = if (repeated) "$name ${peers.indexOfFirst { it.iid == siid } + 1}" else name
+            return if (serviceName == "fridge-chamber") channel else "$channel · $descriptionTranslation"
+        }
+
+    override fun onBoundValue(value: Any) {
+        val number = value as? Number
+        val property = checkNotNull(field.boundProperty)
+        val text = when {
+            property.format == "bool" -> (value as? Boolean)?.let { booleanText(propertyName, it) }
+            number == null || !number.toDouble().isFinite() -> null
+            property.isInteger() && number.toDouble() % 1 != 0.0 -> null
+            valueList.isNotEmpty() -> valueList.singleOrNull { it.value.toDouble() == number.toDouble() }
+                ?.let { it.descriptionTranslation.ifBlank { it.description } }
+            else -> number.toString().removeSuffix(".0")
+        }
+        publishValue(text?.takeIf(String::isNotBlank) ?: "--")
+    }
+
+    private fun booleanText(name: String, state: Boolean) = when (name) {
+        "on", "valve-switch" -> if (state) "已开启" else "已关闭"
+        "pressure-present-state" -> if (state) "有压力" else "无压力"
+        "water-shortage-status" -> if (state) "缺水" else "不缺水"
+        else -> null
+    }
+}

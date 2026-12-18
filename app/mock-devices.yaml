@@ -1,17 +1,12 @@
 enabled: true
 devices:
-  - name: NWT智能除湿机23L
-    did: mock-nwt-derh-n23l
-    model: nwt.derh.n23l
-    specType: urn:miot-spec-v2:device:dehumidifier:0000A02D:nwt-n23l:1:0000D025
-    isOnline: true
-    mac: 00:00:00:00:00:00
-    uid: "114514"
-    roomName:
+  # 控制类，覆盖单路、多路、插座、继电器和插卡开关。
   - name: Mock 灯具
     did: mock-bull-light-jld01
     model: bull.light.jld01
     specType: urn:miot-spec-v2:device:light:0000A001:bull-jld01:1:0000C802
+    category: control
+    description: 标准灯光开关与亮度控制
     isOnline: true
     mac: 00:00:00:00:00:00
     uid: "114514"
@@ -20,6 +15,50 @@ devices:
     did: mock-xiaomi-switch-pro3
     model: xiaomi.switch.pro3
     specType: urn:miot-spec-v2:device:switch:0000A003:xiaomi-pro3:2:0000C810
+    category: control
+    description: 多路开关状态与写入回读
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 插座
+    did: mock-cuco-outlet-cp5prd
+    model: cuco.outlet.cp5prd
+    specType: urn:miot-spec-v2:device:outlet:0000A002:cuco-cp5prd:1
+    category: control
+    description: 插座电源与功耗读数
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 继电器
+    did: mock-bymiot-relay-wlv1
+    model: bymiot.relay.wlv1
+    specType: urn:miot-spec-v2:device:relay:0000A03D:bymiot-wlv1:1
+    category: control
+    description: 继电器开关控制
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 插卡开关
+    did: mock-ppe-card-switch
+    model: ppe.card-switch
+    specType: urn:miot-spec-v2:device:card-switch:0000A0AA:ppe-swk01:1:0000C81B
+    category: control
+    description: 插卡状态与电源控制
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+
+  # 环境电器，覆盖电源、目标值、风挡、模式和复合服务筛选。
+  - name: Mock 除湿机
+    did: mock-nwt-dehumidifier-n23l
+    model: nwt.derh.n23l
+    specType: urn:miot-spec-v2:device:dehumidifier:0000A02D:nwt-n23l:1:0000D025
+    category: environment
+    description: 除湿目标、风挡与环境读数
     isOnline: true
     mac: 00:00:00:00:00:00
     uid: "114514"
@@ -28,38 +67,308 @@ devices:
     did: mock-zjcskj-humidifier-v1
     model: zjcskj.humidifier.v1
     specType: urn:miot-spec-v2:device:humidifier:0000A00E:zjcskj-v1:1:0000D061
+    category: environment
+    description: 加湿目标与风挡控制
     isOnline: true
     mac: 00:00:00:00:00:00
     uid: "114514"
     roomName:
-  - name: Mock 门窗传感器
-    did: mock-xiaomi-magnet-03
-    model: xiaomi.magnet.03
-    specType: urn:miot-spec-v2:device:magnet-sensor:0000A016:xiaomi-03:1
+  - name: Mock 空调伴侣
+    did: mock-ykkj-ac-outlet-ykkds2
+    model: ykkj.ac-outlet.ykkds2
+    specType: urn:miot-spec-v2:device:air-condition-outlet:0000A045:ykkj-ykkds2:1:0000D01F
+    category: environment
+    description: 空调电源、模式与风量复合控制
     isOnline: true
     mac: 00:00:00:00:00:00
     uid: "114514"
     roomName:
+  - name: Mock 新风机
+    did: mock-htjg-air-fresh-180nr
+    model: htjg.air-fresh.180nr
+    specType: urn:miot-spec-v2:device:air-fresh:0000A012:htjg-180nr:1:0000D01B
+    category: environment
+    description: 新风电源与多档风量控制
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 暖器
+    did: mock-lsg-heater-zpst26
+    model: lsg.heater.zpst26
+    specType: urn:miot-spec-v2:device:heater:0000A01A:lsg-zpst26:1
+    category: environment
+    description: 暖器电源与目标温度控制
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 温控器
+    did: mock-linp-thermostat-th113
+    model: linp.thermostat.th113
+    specType: urn:miot-spec-v2:device:thermostat:0000A031:linp-th113:1
+    category: environment
+    description: 温控目标、模式与风量控制
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 香薰机
+    did: mock-xiaomi-diffuser-03wh
+    model: xiaomi.diffuser.03wh
+    specType: urn:miot-spec-v2:device:diffuser:0000A01E:xiaomi-03wh:1:0000C82B
+    category: environment
+    description: 香薰机电源控制
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+
+  # 影音类，覆盖音量、静音、播放状态和无参遥控动作。
   - name: Mock 音箱
     did: mock-xiaomi-wifispeaker-qh2p
     model: xiaomi.wifispeaker.qh2p
     specType: urn:miot-spec-v2:device:speaker:0000A015:xiaomi-qh2p:1
+    category: media
+    description: 音量、静音与播放状态
     isOnline: true
     mac: 00:00:00:00:00:00
     uid: "114514"
     roomName:
+  - name: Mock 电视
+    did: mock-xiaomi-television-rmah1
+    model: xiaomi.television.rmah1
+    specType: urn:miot-spec-v2:device:television:0000A010:xiaomi-rmah1:1
+    category: media
+    description: 电视播放状态与音量控制
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 投影仪
+    did: mock-dangb-projector-dbs9um
+    model: dangb.projector.dbs9um
+    specType: urn:miot-spec-v2:device:projector:0000A02C:dangb-dbs9um:1:0000D0EB
+    category: media
+    description: 投影音量与遥控动作
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 机顶盒
+    did: mock-xiaomi-tv-box-5b1
+    model: xiaomi.tv-box.5b1
+    specType: urn:miot-spec-v2:device:tv-box:0000A020:xiaomi-5b1:1
+    category: media
+    description: 机顶盒音量与播放状态
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 功放
+    did: mock-vidon-amplifier-wd2
+    model: vidon.amplifier.wd2
+    specType: urn:miot-spec-v2:device:audio-video-amplifier:0000A0D6:vidon-wd2:2:0000C83D
+    category: media
+    description: 功放音量与播放状态
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+
+  # 传感器类，覆盖状态、温湿度、环境和告警读数。
+  - name: Mock 门窗传感器
+    did: mock-xiaomi-magnet-03
+    model: xiaomi.magnet.03
+    specType: urn:miot-spec-v2:device:magnet-sensor:0000A016:xiaomi-03:1
+    category: sensor
+    description: 门窗开合状态
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 燃气传感器
+    did: mock-lumi-gas-sensor-acn02
+    model: lumi.gas-sensor.acn02
+    specType: urn:miot-spec-v2:device:gas-sensor:0000A022:lumi-acn02:1
+    category: sensor
+    description: 燃气告警状态
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 烟雾传感器
+    did: mock-bkxh-smoke-sensor-s1
+    model: bkxh.smoke-sensor.s1
+    specType: urn:miot-spec-v2:device:smoke-sensor:0000A023:bkxh-s1:1:0000D020
+    category: sensor
+    description: 烟雾告警状态
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 人体移动传感器
+    did: mock-lumi-motion-sensor-aq2
+    model: lumi.motion-sensor.aq2
+    specType: urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-aq2:1
+    category: sensor
+    description: 移动状态与人体检测
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 人体存在传感器
+    did: mock-bymiot-occupancy-sensor-gl
+    model: bymiot.occupancy-sensor.gl
+    specType: urn:miot-spec-v2:device:occupancy-sensor:0000A0BF:bymiot-gl:1
+    category: sensor
+    description: 人体存在状态
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 水浸传感器
+    did: mock-yutai-submersion-sensor-sj01
+    model: yutai.submersion-sensor.sj01
+    specType: urn:miot-spec-v2:device:submersion-sensor:0000A024:yutai-sj01:1:0000D017
+    category: sensor
+    description: 水浸告警状态
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 光照传感器
+    did: mock-lumi-illumination-sensor-mgl01
+    model: lumi.illumination-sensor.mgl01
+    specType: urn:miot-spec-v2:device:illumination-sensor:0000A029:lumi-mgl01:1:0000C80C
+    category: sensor
+    description: 光照强度读数
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 空气监测器
+    did: mock-gvhome-air-monitor-jq01
+    model: gvhome.air-monitor.jq01
+    specType: urn:miot-spec-v2:device:air-monitor:0000A008:gvhome-jq01:1
+    category: sensor
+    description: 空气质量与环境读数
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 温湿度传感器
+    did: mock-xiaomi-temperature-humidity-3prog
+    model: xiaomi.temperature-humidity.3prog
+    specType: urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:xiaomi-3prog:1:0000D063
+    category: sensor
+    description: 温度与相对湿度读数
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+
+  # 程序家电，覆盖状态枚举、剩余时间、分区读数和水质读数。
   - name: Mock 洗衣机
     did: mock-mibx5-washer-f30vn
     model: mibx5.washer.f30vn
     specType: urn:miot-spec-v2:device:washer:0000A01F:mibx5-f30vn:1
+    category: appliance
+    description: 洗涤状态与剩余时间
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 冰箱
+    did: mock-midjd-fridge-bf08s
+    model: midjd.fridge.bf08s
+    specType: urn:miot-spec-v2:device:fridge:0000A00F:midjd-bf08s:4:0000D01E
+    category: appliance
+    description: 冷藏室与冷冻室温度读数
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 干衣机
+    did: mock-bshcn-dryer-a6a00w
+    model: bshcn.dryer.a6a00w
+    specType: urn:miot-spec-v2:device:dryer:0000A0A3:bshcn-a6a00w:1
+    category: appliance
+    description: 干衣状态与剩余时间
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 洗碗机
+    did: mock-bshcn-dishwasher-hx66kc
+    model: bshcn.dishwasher.hx66kc
+    specType: urn:miot-spec-v2:device:dishwasher:0000A034:bshcn-hx66kc:1
+    category: appliance
+    description: 洗碗状态与剩余时间
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 空气炸锅
+    did: mock-xiaomi-air-fryer-maf16
+    model: xiaomi.air-fryer.maf16
+    specType: urn:miot-spec-v2:device:air-fryer:0000A0A4:xiaomi-maf16:3:0000D043
+    category: appliance
+    description: 空气炸锅程序状态与剩余时间
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 净水器
+    did: mock-xiaomi-water-purifier-lx47
+    model: xiaomi.water-purifier.lx47
+    specType: urn:miot-spec-v2:device:water-purifier:0000A013:xiaomi-lx47:1:0000D05A
+    category: appliance
+    description: 净水器状态与 TDS 读数
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+
+  # 窗帘和开窗器，覆盖动作、位置和状态回读。
+  - name: Mock 窗帘
+    did: mock-dooya-curtain-mg
+    model: dooya.curtain.mg
+    specType: urn:miot-spec-v2:device:curtain:0000A00C:dooya-mg:1:0000C847
+    category: motor
+    description: 窗帘开合、暂停与位置控制
     isOnline: true
     mac: 00:00:00:00:00:00
     uid: "114514"
     roomName:
   - name: Mock 开窗器
-    did: mock-hopo-wopener-hb02
-    model: hopo.wopener.hb02
+    did: mock-hopo-window-opener-hb02
+    model: hopo.window-opener.hb02
     specType: urn:miot-spec-v2:device:window-opener:0000A043:hopo-hb02:1:0000C825
+    category: motor
+    description: 开窗器方向、位置与状态回读
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+
+  # 清洁类，覆盖扫地、暂停、回充和基站集尘动作。
+  - name: Mock 扫地机
+    did: mock-xiaomi-vacuum-pv32gl
+    model: xiaomi.vacuum.pv32gl
+    specType: urn:miot-spec-v2:device:vacuum:0000A006:xiaomi-pv32gl:2
+    category: cleaning
+    description: 扫地状态、暂停、回充与模式
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 扫地机基站
+    did: mock-xiaomi-vacuum-cleaner-g40m
+    model: xiaomi.vacuum-cleaner.g40m
+    specType: urn:miot-spec-v2:device:vacuum-cleaner:0000A06B:xiaomi-g40m:2
+    category: cleaning
+    description: 扫地状态与基站集尘动作
     isOnline: true
     mac: 00:00:00:00:00:00
     uid: "114514"

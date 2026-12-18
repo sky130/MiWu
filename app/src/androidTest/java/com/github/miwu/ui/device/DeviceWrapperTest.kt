@@ -1,0 +1,129 @@
+package com.github.miwu.ui.device
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.view.ContextThemeWrapper
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.concurrent.FutureTask
+import kotlinx.coroutines.flow.MutableStateFlow
+import miwu.android.R
+import miwu.android.icon.generated.icon.AndroidIcons
+import miwu.android.wrapper.base.ViewMiwuWrapper
+import miwu.android.wrapper.common.ApplianceReadingWrapper
+import miwu.android.wrapper.media.MediaMuteWrapper
+import miwu.android.wrapper.media.MediaVolumeWrapper
+import miwu.miot.model.spec.SpecAtt
+import miwu.support.generated.wrapper.WrapperRegistry
+import miwu.support.layout.MiwuWidgetLayout
+import miwu.support.manager.MiotDeviceManager
+import miwu.support.manager.WidgetLoader
+import miwu.support.mock.MockMiotDevice
+import miwu.support.translate.TranslateHelper
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class DeviceWrapperTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val manager = object : MiotDeviceManager() {
+        override val layout = MiwuWidgetLayout()
+        override val state = MutableStateFlow<State>(State.Idle)
+        override fun init() = Unit
+        override fun stop() = Unit
+        override fun updateValue(siid: Int, piid: Int, value: Any) = error("渲染时不应写入")
+        override fun doAction(siid: Int, aiid: Int, vararg input: Any) = error("渲染时不应执行动作")
+    }
+    private val translator = object : TranslateHelper {
+        override fun translate(origin: String) = origin
+    }
+
+    @Test
+    fun speakerWaitsForReadbackAndRendersVolumeWithoutWriting() = onMain {
+        val wrappers = render("speaker:0000A015:xiaomi-qh2p:1", "speaker:0000781C", listOf(
+            property(2, "mute:00000040", "静音", "bool"),
+            property(1, "volume:00000013", "音量", "uint8").copy(valueRange = listOf(4, 100, 1)),
+        ))
+        val mute = wrappers.first() as MediaMuteWrapper
+        val volume = wrappers.last() as MediaVolumeWrapper
+        assertFalse(mute.view.isEnabled)
+        val slider = volume.view.findViewById<android.widget.SeekBar>(R.id.seekbar)
+        assertFalse(slider.isEnabled)
+        mute.onUpdateValue(true)
+        volume.onUpdateValue(55)
+        assertEquals(55, slider.progress)
+        assertTrue(slider.isEnabled)
+        assertEquals("已开启", mute.view.findViewById<TextView>(R.id.sub_title).text)
+        capture("speaker", wrappers.map { it.view })
+        wrappers.forEach { it.recycler() }
+    }
+
+    @Test
+    fun washerShowsStatusAndTimeWithoutInteractiveControls() = onMain {
+        val wrappers = render("washer:0000A01F:mibx5-f30vn:1", "washer:00007834", listOf(
+            property(2, "status:00000007", "运行状态", "uint8").copy(
+                access = listOf("read", "notify"), valueList = listOf(SpecAtt.Property.Value("洗涤中", 3)),
+            ),
+            property(10, "left-time:0000003C", "剩余时间", "uint16").copy(access = listOf("read", "notify"), unit = "minutes"),
+        ))
+        assertEquals(2, wrappers.size)
+        wrappers.zip(listOf("洗涤中", "36")).forEach { (wrapper, text) ->
+            (wrapper as ApplianceReadingWrapper).onUpdateValue(text)
+            assertFalse(wrapper.view.isClickable)
+            assertEquals(text, wrapper.view.findViewById<TextView>(R.id.value).text)
+        }
+        assertEquals("min", wrappers.last().view.findViewById<TextView>(R.id.unit).text)
+        capture("washer", wrappers.map { it.view })
+        wrappers.forEach { it.recycler() }
+    }
+
+    private fun property(id: Int, type: String, label: String, format: String) = SpecAtt.Property(
+        listOf("read", "write"), label, format, iid = id, type = "urn:miot-spec-v2:property:$type",
+    )
+
+    private fun render(type: String, service: String, properties: List<SpecAtt.Property>): List<ViewMiwuWrapper<*>> {
+        val context = ContextThemeWrapper(instrumentation.targetContext, androidx.appcompat.R.style.Theme_AppCompat)
+        val urn = "urn:miot-spec-v2:device:$type"
+        val device = MockMiotDevice("test", "test", "test", urn).copy(specType = urn)
+        val spec = SpecAtt("test", listOf(SpecAtt.Service(
+            description = service, iid = 2, properties = properties, type = "urn:miot-spec-v2:service:$service",
+        )), urn).apply { initVariable() }
+        return WidgetLoader(device, manager, manager.layout, AndroidIcons, translator).loadWidgets(spec).map {
+            it.bind()
+            checkNotNull(WrapperRegistry.create(context, it.widget)).apply { init() }
+        }
+    }
+
+    private fun onMain(block: () -> Unit) {
+        val task = FutureTask(block)
+        instrumentation.runOnMainSync(task)
+        task.get()
+    }
+
+    private fun capture(name: String, views: List<View>) {
+        if (InstrumentationRegistry.getArguments().getString("capture") != "true") return
+        val context = views.first().context
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(48, 0, 48, 0)
+        }
+        for (view in views) root.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        val size = View.MeasureSpec.makeMeasureSpec(454, View.MeasureSpec.EXACTLY)
+        root.measure(size, size)
+        root.layout(0, 0, 454, 454)
+        val bitmap = Bitmap.createBitmap(454, 454, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.BLACK)
+        root.draw(canvas)
+        File(context.cacheDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}

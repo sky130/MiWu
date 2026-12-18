@@ -16,3 +16,51 @@ devices:
     mac: 00:00:00:00:00:00
     uid: "114514"
     roomName:
+  - name: Mock 三路开关
+    did: mock-xiaomi-switch-pro3
+    model: xiaomi.switch.pro3
+    specType: urn:miot-spec-v2:device:switch:0000A003:xiaomi-pro3:2:0000C810
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 加湿器
+    did: mock-zjcskj-humidifier-v1
+    model: zjcskj.humidifier.v1
+    specType: urn:miot-spec-v2:device:humidifier:0000A00E:zjcskj-v1:1:0000D061
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 门窗传感器
+    did: mock-xiaomi-magnet-03
+    model: xiaomi.magnet.03
+    specType: urn:miot-spec-v2:device:magnet-sensor:0000A016:xiaomi-03:1
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 音箱
+    did: mock-xiaomi-wifispeaker-qh2p
+    model: xiaomi.wifispeaker.qh2p
+    specType: urn:miot-spec-v2:device:speaker:0000A015:xiaomi-qh2p:1
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 洗衣机
+    did: mock-mibx5-washer-f30vn
+    model: mibx5.washer.f30vn
+    specType: urn:miot-spec-v2:device:washer:0000A01F:mibx5-f30vn:1
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:
+  - name: Mock 开窗器
+    did: mock-hopo-wopener-hb02
+    model: hopo.wopener.hb02
+    specType: urn:miot-spec-v2:device:window-opener:0000A043:hopo-hb02:1:0000C825
+    isOnline: true
+    mac: 00:00:00:00:00:00
+    uid: "114514"
+    roomName:

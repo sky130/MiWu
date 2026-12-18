@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,7 +104,18 @@ class MiotDeviceManagerImpl internal constructor(
             holders = loader.loadWidgets(spec)
             val client = miot ?: mockMiotDeviceClient(deviceUrn.name, batch.scope, spec, device).also {
                 ownedClient = it
-                if (it is MockMiotDeviceClient) it.onInit()
+                if (it is MockMiotDeviceClient) {
+                    it.onInit()
+                    batch.scope.launch {
+                        it.failures.collect { failure ->
+                            if (isCurrent(batch)) {
+                                mutableFailures.tryEmit(
+                                    MiotDeviceManager.CommandFailure.Write(failure.siid, failure.piid, failure.cause),
+                                )
+                            }
+                        }
+                    }
+                }
             }
             val widgets = holders.map { it.widget }
             val store = PropertyStore(spec, widgets)

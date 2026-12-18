@@ -15,17 +15,20 @@ import com.github.miwu.ui.common.mapFragmentState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import miwu.miot.model.miot.MiotDevice
 import miwu.miot.model.miot.MiotScene
+import miwu.support.mock.MOCK_PREFIX
 import org.koin.core.annotation.KoinViewModel
 
 @KoinViewModel
 class MainViewModel(
     private val homeRepository: HomeRepository,
     metadataRepository: DeviceMetadataRepository,
-    favoriteDeviceRepository: FavoriteDeviceRepository,
+    private val favoriteDeviceRepository: FavoriteDeviceRepository,
     private val accountRepository: AccountRepository,
     private val settingsRepository: SettingsRepository,
     private val getSortedDevices: GetSortedDevicesUseCase,
@@ -40,6 +43,7 @@ class MainViewModel(
     private val mutableIsLoggingOut = MutableStateFlow(false)
     private var logoutJob: Job? = null
     private var mockModeOnLastResume = settingsRepository.mockModeEnabled
+    private val visibleFavoriteDevices = MutableStateFlow(mockModeOnLastResume)
     val logoutFailure = logoutFailures.receiveAsFlow()
     val isLoggingOut = mutableIsLoggingOut.asStateFlow()
     val metadataHandler = metadataRepository.metadata
@@ -51,8 +55,14 @@ class MainViewModel(
     val roomState = home.mapFragmentState { it.rooms.isEmpty() }.asLiveData()
     val deviceState = home.mapFragmentState { it.devices.isEmpty() }.asLiveData()
     val sceneState = home.mapFragmentState { it.scenes.isEmpty() }.asLiveData()
-    val localDeviceState = favoriteDeviceRepository.devices.mapFragmentState().asLiveData()
-    val localDevices = favoriteDeviceRepository.devices.asLiveData()
+    private val favoriteDevices = combine(
+        favoriteDeviceRepository.devices,
+        visibleFavoriteDevices,
+    ) { devices, mockModeEnabled ->
+        devices.filter { mockModeEnabled || !it.isMockDevice() }
+    }
+    val localDeviceState = favoriteDevices.mapFragmentState().asLiveData()
+    val localDevices = favoriteDevices.asLiveData()
 
     fun refreshHome() {
         viewModelScope.launch { homeRepository.refreshCurrentHome() }
@@ -62,6 +72,7 @@ class MainViewModel(
         val mockMode = settingsRepository.mockModeEnabled
         if (mockMode == mockModeOnLastResume) return
         mockModeOnLastResume = mockMode
+        visibleFavoriteDevices.value = mockMode
         refreshHome()
     }
 
@@ -82,3 +93,6 @@ class MainViewModel(
         }
     }
 }
+
+
+private fun MiotDevice.isMockDevice() = specType?.startsWith(MOCK_PREFIX) == true

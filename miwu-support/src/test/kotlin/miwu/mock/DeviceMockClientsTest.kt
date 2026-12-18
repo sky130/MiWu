@@ -1,6 +1,8 @@
 package miwu.mock
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -145,15 +147,44 @@ class DeviceMockClientsTest {
         val spec = spec(
             device = "switch",
             services = listOf(
-                service("switch", 2, listOf(property("on", 1, "bool", writable = true), property("status", 2, "uint8"))),
+                service(
+                    "switch",
+                    2,
+                    listOf(
+                        property("on", 1, "bool", writable = true),
+                        property("status", 2, "uint8"),
+                        property("mode", 3, "uint8", writable = true, values = listOf("Auto", "Manual")),
+                    ),
+                ),
             ),
         )
         val client = SwitchMockClient(this, spec, device(spec))
         client.onInit()
 
         assertTrue(client.onSet(arrayOf((2 to 2) to 1)).isFailure)
+        assertTrue(client.onSet(arrayOf((2 to 3) to 99)).isFailure)
         assertTrue(client.onSet(arrayOf((2 to 99) to true)).isFailure)
         assertTrue(client.onAction(2, 99).isFailure)
+    }
+
+    @Test
+    fun stateMachineFailuresAreObservable() = runTest {
+        val spec = spec(
+            device = "switch",
+            services = listOf(
+                service("switch", 2, listOf(property("on", 1, "bool", writable = true))),
+            ),
+        )
+        val client = FailingMockClient(this, spec, device(spec))
+        client.onInit()
+        val failure = async { client.failures.first() }
+
+        client.onSet(arrayOf((2 to 1) to true))
+        runCurrent()
+
+        val error = failure.await()
+        assertEquals(2, error.siid)
+        assertEquals(1, error.piid)
     }
 
     private suspend fun read(client: miwu.support.mock.MockMiotDeviceClient, key: GetAtt): Any? =
@@ -206,6 +237,16 @@ class DeviceMockClientsTest {
         out = emptyList(),
         type = "urn:miot-spec-v2:action:$name:00000001:test-1:1",
     )
+
+    private class FailingMockClient(
+        mockScope: kotlinx.coroutines.CoroutineScope,
+        specAtt: SpecAtt,
+        device: MiotDevice,
+    ) : miwu.support.mock.MockMiotDeviceClient(mockScope, specAtt, device) {
+        override fun onInit() {
+            registerProperty("switch", "on") { _, _, _ -> error("状态机失败") }
+        }
+    }
 
     private fun device(spec: SpecAtt): MiotDevice =
         MockMiotDevice("test", "test", "test", spec.type).copy(specType = spec.type)

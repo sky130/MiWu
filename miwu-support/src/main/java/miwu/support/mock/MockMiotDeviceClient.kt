@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import miwu.annotation.basic.MockClient
 import miwu.miot.att.get.GetAtt
 import miwu.miot.att.set.SetAtt
@@ -38,6 +41,12 @@ typealias MockProperty = MutableMap<Pair<Int, Int>, MockPropertyHook>
 typealias MockPropertyHook = suspend (property: SpecProperty, store: MockStore, origin: Any) -> Unit
 
 typealias MockMiotDeviceClientBuilder = (deviceType: String, mockScope: CoroutineScope, specAtt: SpecAtt, device: MiotDevice) -> BaseMockMiotDeviceClient
+
+data class MockFailure(
+    val siid: Int,
+    val piid: Int,
+    val cause: Throwable,
+)
 
 /**
  * 一个设备规格服务的 Mock 操作入口。
@@ -96,6 +105,8 @@ abstract class MockMiotDeviceClient(
     private val mockAction: MockAction = ConcurrentHashMap()
     private val mockProperty: MockProperty = ConcurrentHashMap()
     private val mockJob = mutableMapOf<Pair<Int, Int>, Job>()
+    private val mutableFailures = MutableSharedFlow<MockFailure>(extraBufferCapacity = 16)
+    val failures: SharedFlow<MockFailure> = mutableFailures.asSharedFlow()
 
     /** 子类在这里注册属性钩子、动作钩子并写入初始状态。 */
     abstract fun onInit()
@@ -210,7 +221,7 @@ abstract class MockMiotDeviceClient(
             val property = properties[key]
                 ?: throw IllegalArgumentException("未知 Mock 属性 $key")
             require("write" in property.access) { "Mock 属性 $key 不可写入" }
-            key to (property to property.normalizeValue(entry.value))
+            key to (property to normalizeWrite(property, entry.value))
         }
 
         synchronized(stateLock) {
@@ -228,8 +239,8 @@ abstract class MockMiotDeviceClient(
                         hook(property, mockStore, value)
                     } catch (error: CancellationException) {
                         throw error
-                    } catch (_: Throwable) {
-                        // 状态机错误不能泄漏到 Mock 作用域，也不能中断其他设备行为。
+                    } catch (error: Exception) {
+                        mutableFailures.tryEmit(MockFailure(key.first, key.second, error))
                     }
                 }
                 mockJob[key] = job
@@ -241,6 +252,43 @@ abstract class MockMiotDeviceClient(
                 job.start()
             }
         }
+    }
+
+    private fun normalizeWrite(property: SpecProperty, origin: Any): Any {
+        val rawNumber = origin.toNumberOrNull()
+        val range = property.parsedValueRange
+        if (range != null) {
+            require(rawNumber != null && rawNumber in range.min.toDouble()..range.max.toDouble()) {
+                "Mock 属性 ${property.name} 超出范围"
+            }
+        }
+        val normalized = property.normalizeValue(origin)
+        when (property.format) {
+            "bool" -> require(normalized is Boolean) { "Mock 属性 ${property.name} 类型错误" }
+            "uint8", "uint16", "uint32", "uint64", "int8", "int16", "int32", "int64" -> {
+                val number = normalized as? Number
+                require(number != null && number.toDouble().isFinite() &&
+                    (!property.format.startsWith("uint") || number.toDouble() >= 0.0)
+                ) { "Mock 属性 ${property.name} 类型错误" }
+            }
+
+            "float" -> require((normalized as? Number)?.toDouble()?.isFinite() == true) {
+                "Mock 属性 ${property.name} 类型错误"
+            }
+        }
+        property.valueList?.takeIf { it.isNotEmpty() }?.let { values ->
+            val number = normalized as? Number
+            require(number != null && values.any { it.value.toDouble() == number.toDouble() }) {
+                "Mock 属性 ${property.name} 不支持该枚举值"
+            }
+        }
+        return normalized
+    }
+
+    private fun Any.toNumberOrNull(): Double? = when (this) {
+        is Number -> toDouble()
+        is String -> toDoubleOrNull()
+        else -> null
     }
 
     override suspend fun onAction(siid: Int, aiid: Int, vararg input: Any): Result<Any?> =

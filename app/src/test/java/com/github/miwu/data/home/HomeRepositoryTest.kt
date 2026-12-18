@@ -45,6 +45,7 @@ class HomeRepositoryTest {
         override var selectedHomeId = 0L
         override var selectedOwnerId = 0L
         override var hasPendingCrash = false
+        override var mockModeEnabled = false
     }
     private val metadata = object : DeviceMetadataRepository {
         override val metadata = MutableStateFlow(DeviceMetadata())
@@ -78,6 +79,16 @@ class HomeRepositoryTest {
         assertTrue(current.devices.any { it.did == "device-1" })
         assertTrue(current.scenes.isEmpty())
         assertEquals(1L, settings.selectedHomeId)
+    }
+
+    @Test
+    fun mockModeAddsGeneratedDevicesToTheCurrentHome() = runTest {
+        settings.mockModeEnabled = true
+        val repository = repository()
+        runCurrent()
+
+        val current = checkNotNull(repository.currentHome.value.getOrNull())
+        assertTrue(current.devices.any { it.did.startsWith("mock-") })
     }
 
     @Test
@@ -173,7 +184,7 @@ class HomeRepositoryTest {
     }
 
     private fun TestScope.repository() = HomeRepositoryImpl(
-        account, metadata, settings, HomeDataLoader(StandardTestDispatcher(testScheduler)),
+        account, metadata, settings, HomeDataLoader(StandardTestDispatcher(testScheduler), settings),
         object : MiotClientFactory {
             override fun createHomeClient(user: MiotUser) = client
             override fun createDeviceClient(user: MiotUser) = error("未预期的设备请求")

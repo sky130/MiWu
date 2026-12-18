@@ -7,6 +7,7 @@ import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.DeviceMetadataRepository
 import com.github.miwu.domain.repository.FavoriteDeviceRepository
 import com.github.miwu.domain.repository.HomeRepository
+import com.github.miwu.domain.repository.SettingsRepository
 import com.github.miwu.domain.usecase.device.GetSortedDevicesUseCase
 import com.github.miwu.domain.usecase.room.GetSortedRoomsUseCase
 import com.github.miwu.domain.usecase.scene.GetHomeScenesUseCase
@@ -26,6 +27,7 @@ class MainViewModel(
     metadataRepository: DeviceMetadataRepository,
     favoriteDeviceRepository: FavoriteDeviceRepository,
     private val accountRepository: AccountRepository,
+    private val settingsRepository: SettingsRepository,
     private val getSortedDevices: GetSortedDevicesUseCase,
     private val getSortedRooms: GetSortedRoomsUseCase,
     private val getHomeScenes: GetHomeScenesUseCase,
@@ -37,6 +39,7 @@ class MainViewModel(
     private val logoutFailures = Channel<Unit>(Channel.CONFLATED)
     private val mutableIsLoggingOut = MutableStateFlow(false)
     private var logoutJob: Job? = null
+    private var mockModeOnLastResume = settingsRepository.mockModeEnabled
     val logoutFailure = logoutFailures.receiveAsFlow()
     val isLoggingOut = mutableIsLoggingOut.asStateFlow()
     val metadataHandler = metadataRepository.metadata
@@ -53,6 +56,13 @@ class MainViewModel(
 
     fun refreshHome() {
         viewModelScope.launch { homeRepository.refreshCurrentHome() }
+    }
+
+    fun refreshHomeIfMockModeChanged() {
+        val mockMode = settingsRepository.mockModeEnabled
+        if (mockMode == mockModeOnLastResume) return
+        mockModeOnLastResume = mockMode
+        refreshHome()
     }
 
     fun runScene(scene: MiotScene) {

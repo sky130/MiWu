@@ -10,6 +10,9 @@ import miwu.support.MiwuWidget
 @ControlPanel
 @Bind<Property>("air-conditioner", "target-temperature")
 @Bind<Property>("dehumidifier", "target-humidity")
+@Bind<Property>("humidifier", "target-humidity")
+@Bind<Property>("heater", "target-temperature")
+@Bind<Property>("thermostat", "target-temperature")
 class NumberValueController : NumericControl<Number>() {
     override fun convert(value: Number) = value
 }

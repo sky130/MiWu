@@ -1,0 +1,184 @@
+package miwu.widget
+
+import miwu.miot.model.spec.SpecAtt
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ClimateDeviceTest {
+    @Test
+    fun humidifierUsesItsTargetHumidityStepAndDeclaredFanLevels() {
+        val widgets = load(
+            "urn:miot-spec-v2:device:humidifier:0000A00E:zjcskj-v1:1:0000D061",
+            service(
+                2, "humidifier:00007818", power(),
+                fan(4, 1, "Level1", "Level2", "Level3"),
+                property(5, "target-humidity:00000022", "uint8", listOf(40, 90, 5), "percentage"),
+            ),
+        )
+
+        assertEquals(3, widgets.size)
+        val power = widgets.filterIsInstance<SwitchBar>().single()
+        assertFalse(power.canToggle)
+        power.toggle()
+        power.dispatchProperty(2, 1, false)
+        assertTrue(power.canToggle)
+        val humidity = widgets.filterIsInstance<NumberValueController>().single()
+        assertFalse(humidity.canIncrease)
+        humidity.increase()
+        assertEquals(45, humidity.offset(40.0, 1))
+        humidity.dispatchProperty(2, 5, 90)
+        assertFalse(humidity.canIncrease)
+        assertTrue(humidity.canDecrease)
+        val fan = widgets.filterIsInstance<FanLevelController>().single()
+        assertEquals(listOf(1, 2, 3), fan.valueList.map { it.value })
+    }
+
+    @Test
+    fun heaterIgnoresScreenPowerAndMode() {
+        val widgets = load(
+            "urn:miot-spec-v2:device:heater:0000A01A:lsg-zpst26:1",
+            service(
+                2, "heater:0000782E", power(),
+                property(3, "mode:00000008", "uint8").copy(valueList = values(0, "Manual", "Constant Temperature")),
+                targetTemperature(5, 15, 40, 1),
+            ),
+            service(3, "screen:00007806", power()),
+        )
+
+        assertEquals(2, widgets.size)
+        assertEquals(2, widgets.filterIsInstance<SwitchBar>().single().siid)
+        assertEquals(15 to 40, widgets.filterIsInstance<NumberValueController>().single().valueRange)
+    }
+
+    @Test
+    fun thermostatAdjustsOnlyTheSetPointInHalfDegrees() {
+        val widgets = load(
+            "urn:miot-spec-v2:device:thermostat:0000A031:linp-th113:1",
+            service(
+                2, "thermostat:0000784A", power(), targetTemperature(5, 5, 35, 0.5),
+                fan(6, 0, "Auto", "Low", "Medium", "High"),
+                property(7, "temperature:00000020", "float", listOf(-9.9, 99.9, 0.1), "celsius")
+                    .copy(access = listOf("read", "notify")),
+            ),
+            service(7, "indicator-light:00007803", power()),
+            service(8, "air-fresh:00007822", power()),
+            service(9, "heater:0000782E", power(), targetTemperature(5, 10, 30, 1)),
+            service(10, "light:00007802", power()),
+        )
+
+        assertEquals(3, widgets.size)
+        assertEquals(2, widgets.filterIsInstance<SwitchBar>().single().siid)
+        val target = widgets.filterIsInstance<NumberValueController>().single()
+        assertEquals(5, target.piid)
+        assertEquals(20.5, target.offset(20.0, 1))
+        assertEquals(6, widgets.filterIsInstance<FanLevelController>().single().piid)
+    }
+
+    @Test
+    fun freshAirAndCeilingFansUseTheirOwnLevelLists() {
+        val freshAir = load(
+            "urn:miot-spec-v2:device:air-fresh:0000A012:htjg-180nr:1:0000D01B",
+            service(2, "air-fresh:00007822", power(), fan(4, 1, "Level1", "Level2", "Level3", "Level4", "Level5")),
+            service(5, "screen:00007806", power()),
+        )
+        val ceiling = load(
+            "urn:miot-spec-v2:device:ceiling-fan:0000A059:yeelink-vf1:1",
+            service(2, "ceiling-fan:00007849", power(), fan(2, 1, "Low", "High")),
+        )
+
+        for ((widgets, max) in listOf(freshAir to 5, ceiling to 2)) {
+            assertEquals(2, widgets.size)
+            assertEquals(2, widgets.filterIsInstance<SwitchBar>().single().siid)
+            val fan = widgets.filterIsInstance<FanLevelController>().single()
+            assertEquals(max, fan.maxLevel)
+            assertFalse(fan.canIncrease)
+            fan.increase()
+            fan.dispatchProperty(2, fan.piid, 1)
+            assertTrue(fan.canIncrease)
+            assertFalse(fan.canDecrease)
+        }
+    }
+
+    @Test
+    fun airConditionOutletControlsTheAcAndFanWithoutTogglingTheIndicator() {
+        val widgets = load(
+            "urn:miot-spec-v2:device:air-condition-outlet:0000A045:ykkj-ykkds2:1:0000D01F",
+            service(2, "air-condition-outlet:000078A3", power()),
+            service(
+                3, "air-conditioner:0000780F", targetTemperature(3, 16, 30, 1), power(4),
+                property(2, "mode:00000008", "uint8").copy(valueList = values(0, "Auto", "Heat", "Cool", "Dry", "Fan")),
+            ),
+            service(4, "fan-control:00007809", fan(1, 0, "Auto", "Low", "Medium", "High")),
+        )
+
+        assertEquals(3, widgets.size)
+        assertEquals(setOf(3 to 4), widgets.filterIsInstance<SwitchButton>().single().propertyKeys())
+        assertEquals(setOf(3 to 3), widgets.filterIsInstance<NumberValueController>().single().propertyKeys())
+        assertEquals(setOf(4 to 1), widgets.filterIsInstance<FanLevelController>().single().propertyKeys())
+    }
+
+    @Test
+    fun diffuserUsesOnlyItsOwnPowerAndSkipsWriteOnlySwitches() {
+        val urn = "urn:miot-spec-v2:device:diffuser:0000A01E:xiaomi-03wh:1:0000C82B"
+        val ambientLight = service(3, "ambient-light:0000789D", power())
+        val diffuser = service(2, "diffuser:00007833", power(2))
+        val control = load(urn, diffuser, ambientLight).single() as SwitchBar
+        assertEquals(setOf(2 to 2), control.propertyKeys())
+
+        val writeOnly = diffuser.copy(properties = listOf(power(2).copy(access = listOf("write"))))
+        assertTrue(load(urn, writeOnly, ambientLight).isEmpty())
+    }
+
+    @Test
+    fun coolerWithOnlyGattModesHasNoCloudControls() {
+        val mode = property(1, "mode:00000008", "uint8").copy(
+            access = emptyList(),
+            gattAccess = listOf("read", "write", "notify"),
+            valueList = values(0, "Off", "1", "2", "3", "4", "On"),
+        )
+        val widgets = load(
+            "urn:miot-spec-v2:device:cooler:0000A0DC:zw1688-s1:1",
+            service(3, "cooler:00007920", mode),
+        )
+        assertTrue(widgets.isEmpty())
+    }
+
+    @Test
+    fun invalidHumidityRangeAndMissingFanLevelsLeaveOnlyThePowerSwitch() {
+        val widgets = load(
+            "urn:miot-spec-v2:device:humidifier:0000A00E:zjcskj-v1:1:0000D061",
+            service(
+                2, "humidifier:00007818", power(),
+                property(4, "fan-level:00000016", "uint8"),
+                property(5, "target-humidity:00000022", "uint8", listOf(40, 90, 0), "percentage"),
+            ),
+        )
+        assertTrue(widgets.single() is SwitchBar)
+    }
+
+    private fun load(urn: String, vararg services: SpecAtt.Service) =
+        loadDeviceWidgets(SpecAtt("test", services.toList(), urn))
+
+    private fun service(iid: Int, type: String, vararg properties: SpecAtt.Property) = SpecAtt.Service(
+        description = type, iid = iid, type = "urn:miot-spec-v2:service:$type", properties = properties.toList(),
+    )
+
+    private fun power(iid: Int = 1) = property(iid, "on:00000006", "bool")
+
+    private fun targetTemperature(iid: Int, min: Int, max: Int, step: Number) =
+        property(iid, "target-temperature:00000021", "float", listOf(min, max, step), "celsius")
+
+    private fun fan(iid: Int, first: Int, vararg labels: String) =
+        property(iid, "fan-level:00000016", "uint8").copy(valueList = values(first, *labels))
+
+    private fun values(first: Int, vararg labels: String) =
+        labels.mapIndexed { index, label -> SpecAtt.Property.Value(label, first + index) }
+
+    private fun property(iid: Int, type: String, format: String, range: List<Number>? = null, unit: String? = null) =
+        SpecAtt.Property(
+            access = listOf("read", "write", "notify"), description = type, format = format, iid = iid,
+            type = "urn:miot-spec-v2:property:$type", valueRange = range, unit = unit,
+        )
+}

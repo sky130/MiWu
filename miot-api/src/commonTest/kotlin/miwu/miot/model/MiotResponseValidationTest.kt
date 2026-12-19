@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import miwu.miot.exception.MiotBusinessException
 import miwu.miot.model.att.Action
 import miwu.miot.model.att.ActionList
+import miwu.miot.model.att.ActionResponse
 import miwu.miot.model.att.Property
 import miwu.miot.model.att.PropertyList
 
@@ -39,6 +40,22 @@ class MiotResponseValidationTest {
         assertEquals(2, result.size)
         assertEquals(true, result[0].value)
         assertEquals(-704042011, result[1].code)
+    }
+
+    @Test
+    fun singleAndArrayActionResultsShareTheSameValidation() {
+        val action = """{"did":"device","siid":2,"aiid":1,"code":1,"out":[42]}"""
+        for (result in listOf(action, "[$action]")) {
+            val response = Json.decodeFromString<ActionResponse>("""{"code":0,"result":$result}""")
+            assertEquals(listOf(42), response.toMiotResponse().actionOutputOrUnit("action"))
+        }
+        val denied = Json.decodeFromString<ActionResponse>(
+            """{"code":0,"result":{"did":"device","siid":2,"aiid":1,"code":-7}}"""
+        )
+        val error = assertFailsWith<MiotBusinessException> {
+            denied.toMiotResponse().actionOutputOrUnit("action")
+        }
+        assertEquals(-7, error.code)
     }
 
     @Test

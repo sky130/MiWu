@@ -11,14 +11,22 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.FutureTask
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import miwu.android.R
 import miwu.android.icon.generated.icon.AndroidIcons
 import miwu.android.wrapper.base.ViewMiwuWrapper
 import miwu.android.wrapper.common.ApplianceReadingWrapper
+import miwu.android.wrapper.common.SwitchBarWrapper
 import miwu.android.wrapper.media.MediaMuteWrapper
 import miwu.android.wrapper.media.MediaVolumeWrapper
+import miwu.dispatchers.DispatcherModule
+import miwu.miot.impl.provider.MiotSpecAttrProviderImpl
 import miwu.miot.model.spec.SpecAtt
+import miwu.support.api.Cache
 import miwu.support.generated.wrapper.WrapperRegistry
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.manager.MiotDeviceManager
@@ -44,6 +52,55 @@ class DeviceWrapperTest {
     }
     private val translator = object : TranslateHelper {
         override fun translate(origin: String) = origin
+    }
+
+    @Test
+    fun lightSwitchReflectsEachClickWithTheDeviceManager() = runBlocking {
+        val urn = "urn:miot-spec-v2:device:light:0000A001:test-1:1"
+        val service = SpecAtt.Service(
+            description = "灯", iid = 2, type = "urn:miot-spec-v2:service:light:00007802",
+            properties = listOf(property(1, "on:00000006", "开关", "bool")),
+        )
+        val cache = object : Cache {
+            override suspend fun getSpecAtt(urn: String) = SpecAtt("灯", listOf(service), urn)
+            override suspend fun getLanguageMap(urn: String) = emptyMap<String, String>()
+            override suspend fun putSpecAtt(urn: String, specAtt: SpecAtt) = Unit
+            override suspend fun putLanguageMap(urn: String, map: Map<String, String>) = Unit
+        }
+        val dispatchers = DispatcherModule()
+        val light = requireNotNull(MiotDeviceManager.build(
+            miot = null,
+            specAttrProvider = MiotSpecAttrProviderImpl(Dispatchers.IO),
+            device = MockMiotDevice("灯", "mock-light", "test.light", urn),
+            icons = AndroidIcons,
+            cache = cache,
+            translateHelper = translator,
+            uiDispatcher = dispatchers.dispatcherMain(),
+            workDispatcher = dispatchers.dispatcherIO(),
+        ))
+        try {
+            light.init()
+            withTimeout(5_000) { light.connection.first { it == MiotDeviceManager.Connection.Online } }
+            onMain {
+                val context = ContextThemeWrapper(instrumentation.targetContext, androidx.appcompat.R.style.Theme_AppCompat)
+                val wrappers = buildList {
+                    light.layout.HeaderPanel { add(WrapperRegistry.create(context, it)) }
+                }
+                val wrapper = wrappers.single() as SwitchBarWrapper
+                wrapper.init()
+                val title = wrapper.view.findViewById<TextView>(R.id.title)
+                assertEquals("开启", title.text)
+                assertTrue(wrapper.view.performClick())
+                assertEquals("关闭", title.text)
+                capture("light-on", listOf(wrapper.view))
+                assertTrue(wrapper.view.performClick())
+                assertEquals("开启", title.text)
+                capture("light-off", listOf(wrapper.view))
+                wrapper.recycler()
+            }
+        } finally {
+            light.stop()
+        }
     }
 
     @Test
@@ -124,6 +181,7 @@ class DeviceWrapperTest {
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.BLACK)
         root.draw(canvas)
+        root.removeAllViews()
         File(context.cacheDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

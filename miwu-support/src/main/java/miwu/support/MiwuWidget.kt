@@ -2,6 +2,7 @@
 
 package miwu.support
 
+import kotlinx.coroutines.CancellationException
 import miwu.miot.model.spec.SpecAtt.Property.Value
 import miwu.support.api.WidgetObserver
 import miwu.support.base.BaseMiwuWidget
@@ -10,6 +11,8 @@ import miwu.support.translate.TranslateHelper
 import miwu.support.unit.ValueUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.logging.Level
+import java.util.logging.Logger
 
 abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     lateinit var translateHelper: TranslateHelper
@@ -121,9 +124,22 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
         miotDeviceManager.doAction(siid, aiid, *input)
     }
 
+    /** 一个 Wrapper 渲染失败时，其他订阅者和设备命令仍须继续。 */
+    private inline fun notifyObservers(notify: (WidgetObserver<T>) -> Unit) {
+        for (observer in observers) {
+            try {
+                notify(observer)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Logger.getLogger(javaClass.name).log(Level.WARNING, "组件回调失败", error)
+            }
+        }
+    }
+
     protected fun publishValue(value: T) {
         currentValue = PublishedValue(value)
-        observers.forEach { it.onUpdateValue(value) }
+        notifyObservers { it.onUpdateValue(value) }
     }
 
     internal fun replayValue(observer: WidgetObserver<T>) {
@@ -153,13 +169,13 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
         if (propertyValues.put(key, value) == value) return
         onPropertyChanged(siid, piid, value)
         if (primary && allowRead) onBoundValue(value)
-        if (registered) observers.forEach { it.onUpdateValue(siid, piid, value) }
+        if (registered) notifyObservers { it.onUpdateValue(siid, piid, value) }
     }
 
     internal open fun dispatchAction(siid: Int, aiid: Int, output: Any?) {
         if ((this.siid != siid || this.aiid != aiid) && siid to aiid !in actions) return
         onActionCompleted(siid, aiid, output)
-        observers.forEach { it.onActionCallback(siid, aiid, output) }
+        notifyObservers { it.onActionCallback(siid, aiid, output) }
     }
     /**
      * 注册 Property，使得可以监听 Property 的变化
@@ -172,7 +188,7 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
         if (!properties.add(key)) return
         propertyValues[key]?.let { value ->
             onPropertyChanged(siid, piid, value)
-            observers.forEach { it.onUpdateValue(siid, piid, value) }
+            notifyObservers { it.onUpdateValue(siid, piid, value) }
         }
     }
 

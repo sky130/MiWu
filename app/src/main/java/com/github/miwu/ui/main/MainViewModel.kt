@@ -1,12 +1,15 @@
 package com.github.miwu.ui.main
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
+import com.github.miwu.domain.model.MainPage
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.DeviceMetadataRepository
 import com.github.miwu.domain.repository.FavoriteDeviceRepository
 import com.github.miwu.domain.repository.HomeRepository
+import com.github.miwu.domain.repository.SettingsRepository
 import com.github.miwu.domain.usecase.device.GetSortedDevicesUseCase
 import com.github.miwu.domain.usecase.room.GetSortedRoomsUseCase
 import com.github.miwu.domain.usecase.scene.GetHomeScenesUseCase
@@ -22,6 +25,8 @@ import org.koin.core.annotation.KoinViewModel
 
 @KoinViewModel
 class MainViewModel(
+    private val settings: SettingsRepository,
+    private val savedStateHandle: SavedStateHandle,
     private val homeRepository: HomeRepository,
     metadataRepository: DeviceMetadataRepository,
     favoriteDeviceRepository: FavoriteDeviceRepository,
@@ -30,6 +35,11 @@ class MainViewModel(
     private val getSortedRooms: GetSortedRoomsUseCase,
     private val getHomeScenes: GetHomeScenesUseCase,
 ) : ViewModel() {
+
+    val mainPageOrder get() = settings.mainPageOrder + MainPage.MORE
+    var selectedPageId: Long?
+        get() = savedStateHandle["selectedPageId"]
+        set(value) { savedStateHandle["selectedPageId"] = value }
 
     val info = homeRepository.userInfo
     val home = homeRepository.currentHome

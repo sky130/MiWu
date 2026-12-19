@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <data>
+        <variable
+            name="handler"
+            type="com.github.miwu.ui.main.fragment.SceneFragment" />
+    </data>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <com.github.miwu.view.AppButton
+            android:id="@+id/scene_settings_entry"
+            style="@style/Wear.AppButton"
+            android:layout_marginLeft="0dp"
+            android:layout_marginRight="0dp"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:onClick="@{() -> handler.openSceneSettings()}"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="@string/scene_settings"
+            android:textColor="@color/white"
+            android:textSize="14sp"
+            app:autoSizeMaxTextSize="14sp"
+            app:autoSizeMinTextSize="10sp"
+            app:autoSizeStepGranularity="1sp"
+            app:autoSizeTextType="uniform" />
+    </FrameLayout>
+</layout>

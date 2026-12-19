@@ -1,15 +1,15 @@
 package com.github.miwu.ui.splash
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.github.miwu.ui.about.crash.CrashActivity
-import com.github.miwu.ui.login.LoginActivity
-import com.github.miwu.ui.main.MainActivity
-import kndroidx.extension.start
+import com.github.miwu.ui.main.destinationIntent
+import com.github.miwu.ui.main.loginIntent
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -22,20 +22,16 @@ class SplashActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.state.collect { state ->
-                    when (state) {
-                        SplashState.NavigateToCrash -> navigateTo<CrashActivity>()
-                        SplashState.NavigateToMain -> navigateTo<MainActivity>()
-                        SplashState.NavigateToLogin -> navigateTo<LoginActivity>()
-                        SplashState.Loading -> Unit
+                    val target = when (state) {
+                        SplashState.NavigateToCrash -> Intent(this@SplashActivity, CrashActivity::class.java)
+                        SplashState.NavigateToMain -> destinationIntent(intent)
+                        SplashState.NavigateToLogin -> loginIntent(intent)
+                        SplashState.Loading -> return@collect
                     }
+                    startActivity(target)
+                    finish()
                 }
             }
         }
     }
-
-    private inline fun <reified T : android.app.Activity> navigateTo() {
-        start<T>()
-        finish()
-    }
-
 }

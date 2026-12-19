@@ -16,7 +16,7 @@ import com.github.miwu.ui.about.license.LicenseActivity
 import com.github.miwu.ui.login.LoginViewModel.Event.LoginFailure
 import com.github.miwu.ui.login.LoginViewModel.Event.LoginSuccess
 import com.github.miwu.ui.login.dialog.LoadingDialog
-import com.github.miwu.ui.main.MainActivity
+import com.github.miwu.ui.main.destinationIntent
 import kndroidx.activity.ViewActivityX
 import kndroidx.extension.start
 import kndroidx.extension.toast
@@ -90,7 +90,7 @@ class LoginActivity : ViewActivityX<Binding>(Binding::inflate) {
 
             LoginSuccess -> {
                 R.string.toast_login_success.toast()
-                start<MainActivity>()
+                startActivity(destinationIntent(intent))
                 finish()
             }
 

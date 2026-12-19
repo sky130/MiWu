@@ -6,6 +6,7 @@ import com.github.miwu.data.local.database.entity.FavoriteDeviceEntity.Companion
 import com.github.miwu.data.local.database.entity.FavoriteDeviceOrderEntity
 import com.github.miwu.di.AppScope
 import miwu.dispatchers.IoDispatcher
+import com.github.miwu.domain.model.LoginState
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.DeviceMetadataRepository
 import com.github.miwu.domain.repository.FavoriteDeviceRepository
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -49,6 +51,15 @@ class FavoriteDeviceRepositoryImpl(
         applicationScope.launch {
             devices.collectLatest { metadataRepository.ensureIcons(it.map(MiotDevice::model)) }
         }
+    }
+
+    override suspend fun currentDevices(): List<MiotDevice> {
+        val sessionId = accountRepository.loginState.first { it != LoginState.Loading }.sessionId
+            ?: return emptyList()
+        val uid = accountRepository.currentUser?.userId?.toLongOrNull() ?: return emptyList()
+        val favorites = dao.getList(uid)
+        if (accountRepository.loginState.value.sessionId != sessionId) return emptyList()
+        return favorites.map { it.toMiot() }
     }
 
     override suspend fun add(device: MiotDevice) = withAccount { uid ->

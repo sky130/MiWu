@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <data>
+        <variable
+            name="activity"
+            type="com.github.miwu.ui.setting.SettingActivity" />
+
+        <variable
+            name="viewModel"
+            type="com.github.miwu.ui.setting.SettingViewModel" />
+    </data>
+
+    <FrameLayout style="@style/Wear.Frame">
+
+        <com.github.miwu.view.SmoothRecyclerView
+            android:id="@+id/page_order"
+            style="@style/Wear.Recycler"
+            android:clipToPadding="false"
+            android:paddingTop="46dp"
+            app:item="@{viewModel.pages}"
+            app:itemEventHandler="@{activity}"
+            app:itemLayout="@{@layout/item_main_page}"
+            app:itemTouchHelper="@{activity.itemTouchHelper}"
+            app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager">
+            <requestFocus />
+        </com.github.miwu.view.SmoothRecyclerView>
+
+        <com.github.miwu.view.AppTitleBar
+            style="@style/Wear.TitleBar"
+            android:background="@drawable/bg_page_order_title"
+            android:padding="0dp"
+            app:back="true"
+            app:title="@string/main_page_order" />
+    </FrameLayout>
+</layout>

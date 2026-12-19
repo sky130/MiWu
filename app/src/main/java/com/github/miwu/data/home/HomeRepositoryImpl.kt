@@ -4,6 +4,8 @@ import com.github.miwu.di.AppScope
 import com.github.miwu.domain.gateway.MiotClientFactory
 import com.github.miwu.domain.model.HomeData
 import com.github.miwu.domain.model.LoginState
+import com.github.miwu.domain.model.SceneLoadState
+import com.github.miwu.domain.model.SceneTarget
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.DeviceMetadataRepository
 import com.github.miwu.domain.repository.HomeRepository
@@ -77,10 +79,11 @@ class HomeRepositoryImpl(
         load()
     }
 
-    override suspend fun runScene(scene: MiotScene): Result<Unit> = runCatchingSuspend {
+    override suspend fun runScene(scene: MiotScene, expected: SceneTarget?): Result<Unit> = runCatchingSuspend {
         val (client, home) = mutex.withLock {
             val active = checkNotNull(session?.takeIf { it.isCurrent() })
             val data = checkNotNull(currentHome.value.getOrNull())
+            check(expected == null || data.sceneTarget() == expected) { "场景所属家庭或账号已变化" }
             check(scene in data.scenes) { "场景不属于当前家庭" }
             active.client to data.home
         }
@@ -205,10 +208,12 @@ class HomeRepositoryImpl(
         }
         active.scope.launch {
             val scenes = runCatchingSuspend { homeDataLoader.loadScenes(active.client, data.home) }
-                .getOrNull() ?: return@launch
             mutex.withLock {
                 if (active.isCurrent() && active.current === data) {
-                    val updated = data.copy(scenes = scenes)
+                    val updated = data.copy(
+                        scenes = scenes.getOrNull().orEmpty(),
+                        sceneLoadState = if (scenes.isSuccess) SceneLoadState.READY else SceneLoadState.ERROR,
+                    )
                     active.current = updated
                     if (currentHome.value.getOrNull() != null) {
                         mutableCurrentHome.value = Result.success(updated).toResultat()

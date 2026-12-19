@@ -19,6 +19,8 @@ class EditFavoriteViewModel(
     val devices = favoriteDeviceRepository.devices.asLiveData()
     val deviceState = favoriteDeviceRepository.devices.mapFragmentState().asLiveData()
 
+    suspend fun hasFavorites() = favoriteDeviceRepository.currentDevices().isNotEmpty()
+
     fun updateSortIndices(list: List<MiotDevice>) {
         viewModelScope.launch { favoriteDeviceRepository.updateOrder(list) }
     }

@@ -1,11 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools">
+    xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <data>
-
-        <import type="android.view.View" />
 
         <variable
             name="fragment"
@@ -19,43 +16,20 @@
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        app:isRefreshing="@{viewModel.sceneState}"
+        app:isRefreshing="@{fragment.isLoading(viewModel.sceneState)}"
         app:onRefresh="@{() -> viewModel.refreshHome()}">
 
-        <FrameLayout style="@style/Wear.Frame">
+        <com.github.miwu.view.SmoothRecyclerView
+            android:id="@+id/recycler"
+            style="@style/Wear.Recycler"
+            android:paddingTop="40dp"
+            android:paddingBottom="28dp"
+            app:item="@{fragment.rows(viewModel.scenes, viewModel.sceneState)}"
+            app:itemClick="@{(item, index) -> fragment.onItemClick(item)}"
+            app:itemEventHandler="@{fragment}"
+            app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager">
 
-            <LinearLayout
-                style="@style/FragmentEmptyPage"
-                app:reverse="@{false}"
-                app:state="@{viewModel.sceneState}"
-                tools:visibility="visible">
-
-                <ImageView style="@style/FragmentEmptyPage.Icon" />
-
-                <TextView
-                    style="@style/FragmentEmptyPage.Title"
-                    android:text="@string/scene_tip" />
-
-                <TextView
-                    style="@style/FragmentEmptyPage.SubTitle"
-                    android:text="@string/scene_small_tip" />
-            </LinearLayout>
-
-            <com.github.miwu.view.SmoothRecyclerView
-                android:id="@+id/recycler"
-                style="@style/Wear.Recycler"
-                android:visibility="@{viewModel.sceneState.toVisibility(true)}"
-                app:item="@{viewModel.scenes}"
-                app:itemClick="@{(i,v)->fragment.onItemClick(i)}"
-                app:itemEventHandler="@{fragment}"
-                app:itemLayout="@{@layout/item_miot_scene}"
-                app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager">
-
-                <requestFocus />
-            </com.github.miwu.view.SmoothRecyclerView>
-
-        </FrameLayout>
-
+            <requestFocus />
+        </com.github.miwu.view.SmoothRecyclerView>
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 </layout>

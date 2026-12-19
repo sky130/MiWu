@@ -3,6 +3,8 @@ package com.github.miwu.data.home
 import com.github.miwu.domain.gateway.MiotClientFactory
 import com.github.miwu.domain.model.DeviceMetadata
 import com.github.miwu.domain.model.LoginState
+import com.github.miwu.domain.model.MainPage
+import com.github.miwu.domain.model.SceneLoadState
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.DeviceMetadataRepository
 import com.github.miwu.domain.repository.SettingsRepository
@@ -16,6 +18,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import miwu.miot.client.MiotUserClient
 import miwu.miot.client.transport.TransportMiotHomeClient
@@ -42,6 +45,7 @@ class HomeRepositoryTest {
     private val account = Account()
     private val client = HomeClient()
     private val settings = object : SettingsRepository {
+        override var mainPageOrder = MainPage.sortable
         override var selectedHomeId = 0L
         override var selectedOwnerId = 0L
         override var hasPendingCrash = false
@@ -66,6 +70,7 @@ class HomeRepositoryTest {
         val homes = checkNotNull(repository.homes.value.getOrNull())
         assertEquals(2, homes.size)
         assertEquals("2", repository.currentHome.value.getOrNull()?.home?.id)
+        assertEquals(SceneLoadState.LOADING, repository.currentHome.value.getOrNull()?.sceneLoadState)
         assertTrue("device-2" in metadata.metadata.value.rooms)
 
         assertTrue(repository.selectHome(homes.first()).isFailure)
@@ -77,7 +82,35 @@ class HomeRepositoryTest {
         val current = checkNotNull(repository.currentHome.value.getOrNull())
         assertTrue(current.devices.any { it.did == "device-1" })
         assertTrue(current.scenes.isEmpty())
+        assertEquals(SceneLoadState.ERROR, current.sceneLoadState)
         assertEquals(1L, settings.selectedHomeId)
+    }
+
+    @Test
+    fun emptySceneResponseCompletesTheIndependentSceneLoad() = runTest {
+        val repository = repository()
+        runCurrent()
+        client.scenes.complete(Unit)
+        runCurrent()
+        val home = checkNotNull(repository.currentHome.value.getOrNull())
+        assertTrue(home.scenes.isEmpty())
+        assertEquals(SceneLoadState.READY, home.sceneLoadState)
+    }
+
+    @Test
+    fun cachedSceneCannotCrossHomesOrSessions() = runTest {
+        val scene = scene("shared-id")
+        client.scene = scene
+        client.scenes.complete(Unit)
+        val repository = repository()
+        runCurrent()
+        val first = checkNotNull(repository.currentHome.value.getOrNull()).sceneTarget()
+        assertTrue(repository.runScene(scene, first.copy(sessionId = first.sessionId + 1)).isFailure)
+        repository.selectHome(checkNotNull(repository.homes.value.getOrNull()).last()).getOrThrow()
+        runCurrent()
+        assertEquals(listOf(scene), repository.currentHome.value.getOrNull()?.scenes)
+        assertTrue(repository.runScene(scene, first).isFailure)
+        assertEquals(0, client.runSceneCalls)
     }
 
     @Test
@@ -187,6 +220,21 @@ class HomeRepositoryTest {
         backgroundScope,
     )
 
+    private fun scene(id: String) = miwu.miot.model.miot.MiotScene(
+        authed = emptyList(),
+        createTime = "",
+        enable = true,
+        iconUrl = "",
+        lastEditTime = "",
+        name = id,
+        sceneAction = miwu.miot.model.miot.MiotScene.SceneAction(emptyList(), 0),
+        sceneId = id,
+        tags = miwu.miot.model.miot.MiotScene.Tags(),
+        templateId = "",
+        type = 0,
+        version = 0,
+    )
+
     private class Account : AccountRepository {
         override var currentUser: MiotUser? = MiotUser("1", "c", 0, "", "", "pass", "", "")
         override val loginState = MutableStateFlow<LoginState>(LoginState.Success(1))
@@ -202,6 +250,8 @@ class HomeRepositoryTest {
         var failList = false
         var unavailable: Long? = null
         var nextDevices: CompletableDeferred<Unit>? = null
+        var scene: miwu.miot.model.miot.MiotScene? = null
+        var runSceneCalls = 0
         val scenes = CompletableDeferred<Unit>()
 
         override suspend fun requestHomes(body: GetHome): MiotResponse<HomeList> {
@@ -223,10 +273,13 @@ class HomeRepositoryTest {
 
         override suspend fun requestScenes(body: GetScene): MiotResponse<SceneList> {
             scenes.await()
-            return MiotResponse(0, result = SceneList(0))
+            return MiotResponse(0, result = SceneList(0, listOfNotNull(scene)))
         }
 
-        override suspend fun requestRunScene(body: RunNewScene) = error("未预期的场景请求")
+        override suspend fun requestRunScene(body: RunNewScene): MiotResponse<JsonElement> {
+            runSceneCalls++
+            error("未预期的场景请求")
+        }
 
         private fun home(id: String) = MiotHome(
             address = "", background = "", bssid = "", carDid = "", cityId = 0, createTime = 0,

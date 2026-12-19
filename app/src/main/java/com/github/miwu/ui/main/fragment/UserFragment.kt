@@ -7,6 +7,7 @@ import com.github.miwu.ui.about.AboutActivity
 import com.github.miwu.ui.home.HomeActivity
 import com.github.miwu.ui.main.MainViewModel
 import com.github.miwu.ui.main.dialog.LogoutDialog
+import com.github.miwu.ui.setting.SettingActivity
 import kndroidx.extension.start
 import kndroidx.fragment.ViewFragmentX
 import kotlinx.coroutines.flow.launchIn
@@ -29,6 +30,10 @@ class UserFragment : ViewFragmentX<Binding>(Binding::inflate) {
 
     fun startHomeActivity() {
         requireContext().start<HomeActivity>()
+    }
+
+    fun startSettingActivity() {
+        requireContext().start<SettingActivity>()
     }
 
     fun startAboutActivity() {

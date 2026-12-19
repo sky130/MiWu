@@ -2,13 +2,18 @@ package com.github.miwu.ui.edit
 
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.content.Intent
 import android.view.View
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
-import androidx.viewbinding.ViewBinding
+import androidx.databinding.ViewDataBinding
 import com.github.miwu.databinding.ActivityEditFavoriteBinding as Binding
+import com.github.miwu.ui.main.ACTION_EDIT_FAVORITES
+import com.github.miwu.ui.splash.SplashActivity
 import kndroidx.activity.ViewActivityX
 import kndroidx.databinding.recycler.BaseBindingAdapter
+import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import miwu.miot.model.miot.MiotDevice
 import java.util.Collections
@@ -17,9 +22,24 @@ class EditFavoriteActivity : ViewActivityX<Binding>(Binding::inflate) {
     override val viewModel: EditFavoriteViewModel by viewModel()
     val itemTouchHelper = ItemTouchHelper(TouchCallback())
 
+    override fun init() {
+        if (intent.action != ACTION_EDIT_FAVORITES) return
+        binding.root.visibility = View.INVISIBLE
+        lifecycleScope.launch {
+            if (viewModel.hasFavorites()) {
+                binding.root.visibility = View.VISIBLE
+            } else {
+                val fallback = Intent(this@EditFavoriteActivity, SplashActivity::class.java)
+                    .setAction(ACTION_EDIT_FAVORITES)
+                startActivity(fallback)
+                finish()
+            }
+        }
+    }
+
     @Suppress("UNCHECKED_CAST")
     private val adapter
-        get() = binding.recycler.adapter as? BaseBindingAdapter<MiotDevice, ViewBinding>
+        get() = binding.recycler.adapter as? BaseBindingAdapter<MiotDevice, ViewDataBinding>
     private val list get() = adapter?.item
 
     private inner class TouchCallback : ItemTouchHelper.Callback() {

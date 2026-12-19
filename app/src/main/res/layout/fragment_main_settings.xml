@@ -65,6 +65,12 @@
                 android:text="@string/switch_home" />
 
             <Button
+                android:id="@+id/openSettings"
+                style="@style/Wear.Button"
+                android:onClick="@{()->fragment.startSettingActivity()}"
+                android:text="@string/settings" />
+
+            <Button
                 android:id="@+id/exitAccount"
                 style="@style/Wear.Button"
                 android:onClick="@{()->fragment.logout()}"

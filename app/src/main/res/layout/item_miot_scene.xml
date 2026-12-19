@@ -23,14 +23,15 @@
         android:gravity="center_vertical"
         android:onLongClick="@{()->handler.onItemLongClick(item)}"
         android:orientation="horizontal"
-        android:paddingVertical="12dp">
+        android:paddingVertical="10dp">
 
         <ImageView
             android:id="@+id/scene_item_icon"
-            android:layout_width="35dp"
-            android:layout_height="35dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_gravity="center_vertical"
-            android:layout_marginStart="5dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
             app:scene="@{item}"
             tools:src="@drawable/ic_miot_scene" />
 

@@ -2,6 +2,7 @@ package com.github.miwu.data.home
 
 import com.github.miwu.BuildConfig
 import com.github.miwu.domain.model.HomeData
+import com.github.miwu.domain.model.SceneLoadState
 import com.github.miwu.mock.GeneratedMockDevices
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -38,6 +39,7 @@ class HomeDataLoader(@IoDispatcher private val ioDispatcher: CoroutineDispatcher
                 (remoteRoomDevices + mockRoomDevices).distinctBy(MiotDevice::did).sortedBy(MiotDevice::name)
             },
             scenes = emptyList(),
+            sceneLoadState = SceneLoadState.LOADING,
             devices = devices.sortedBy(MiotDevice::name),
             roomMap = home.rooms.associateBy(MiotRoom::name),
         )

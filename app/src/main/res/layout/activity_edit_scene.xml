@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <data>
+        <variable
+            name="viewModel"
+            type="com.github.miwu.ui.edit.EditSceneViewModel" />
+    </data>
+
+    <FrameLayout style="@style/Wear.Frame">
+
+        <com.github.miwu.view.SmoothRecyclerView
+            android:id="@+id/recycler"
+            style="@style/Wear.Recycler"
+            android:paddingTop="46dp"
+            app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager">
+            <requestFocus />
+        </com.github.miwu.view.SmoothRecyclerView>
+
+        <TextView
+            android:id="@+id/status"
+            style="@style/Wear.Text"
+            android:layout_gravity="center"
+            android:layout_marginHorizontal="24dp"
+            android:gravity="center"
+            android:text="@string/loading"
+            android:textSize="13sp" />
+
+        <com.github.miwu.view.AppTitleBar
+            style="@style/Wear.TitleBar"
+            app:back="true"
+            app:title="@string/tile_scene_title" />
+    </FrameLayout>
+</layout>

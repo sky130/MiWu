@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <data>
+        <variable
+            name="item"
+            type="com.github.miwu.domain.model.MainPage" />
+
+        <variable
+            name="handler"
+            type="com.github.miwu.ui.setting.SettingActivity" />
+    </data>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginVertical="3dp"
+        android:background="@drawable/bg_list_item"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        app:pageOrderActions="@{handler}">
+
+        <TextView
+            android:id="@+id/name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:includeFontPadding="false"
+            android:text="@{handler.pageTitle(item)}"
+            android:textColor="@color/white"
+            android:textSize="15sp"
+            tools:text="米屋" />
+
+        <ImageView
+            android:id="@+id/drag_handle"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:onTouchListener="@{handler::onDragTouch}"
+            android:scaleType="center"
+            android:src="@drawable/ic_page_drag" />
+    </LinearLayout>
+</layout>

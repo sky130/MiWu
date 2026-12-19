@@ -2,4 +2,6 @@
 <resources>
     <dimen name="device_miwu_layout_margin_bottom">5dp</dimen>
     <dimen name="miot_widget_card_height">65dp</dimen>
+    <dimen name="miot_status_compact_size">32sp</dimen>
+    <dimen name="miot_status_min_size">18sp</dimen>
 </resources>

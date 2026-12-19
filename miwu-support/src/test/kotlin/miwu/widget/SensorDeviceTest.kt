@@ -2,11 +2,25 @@ package miwu.widget
 
 import miwu.miot.model.spec.SpecAtt
 import miwu.support.api.WidgetObserver
+import miwu.support.translate.ChineseTranslateHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SensorDeviceTest {
+    @Test
+    fun gasKeepsTheExplicitExplosionLimitWithItsReading() {
+        val concentration = property(3, "gas-concentration:00000067", "uint8", "percentage")
+        val spec = SpecAtt(
+            "Gas Sensor", listOf(service(2, "gas-sensor:00007837", concentration)),
+            "urn:miot-spec-v2:device:gas-sensor:0000A022:lumi-acn02:1",
+        )
+        spec.convertLanguage(mapOf("service:002:property:003" to "天燃气浓度%LEL"))
+        val reading = loadDeviceWidgets(spec, ChineseTranslateHelper).single()
+        assertEquals("天然气浓度", reading.descriptionTranslation)
+        assertEquals("%LEL", reading.valueUnit)
+    }
+
     @Test
     fun gasUsesTheExistingStatusAndConcentrationBindings() {
         val widgets = load(

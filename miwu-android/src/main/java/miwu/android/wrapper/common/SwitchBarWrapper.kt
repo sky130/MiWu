@@ -21,11 +21,9 @@ class SwitchBarWrapper(context: Context, private val control: SwitchBar) :
     }
 
     override fun initWrapper() {
-        if (deviceType != "light") {
-            with(binding.subTitle) {
-                text = control.title
-                isVisible = true
-            }
+        with(binding.subTitle) {
+            text = control.subtitle
+            isVisible = text.isNotBlank()
         }
         binding.title.text = "--"
         binding.img.setIcon(icon)

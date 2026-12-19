@@ -5,8 +5,11 @@ import miwu.miot.model.spec.SpecAtt
 import miwu.support.api.WidgetObserver
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.manager.MiotDeviceManager
+import miwu.support.translate.ChineseTranslateHelper
+import miwu.support.unit.ValueUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,6 +18,54 @@ class PowerDeviceTest {
         access = listOf("read", "write", "notify"), description = "Switch Status", format = "bool",
         iid = 1, type = "urn:miot-spec-v2:property:on:00000006",
     )
+
+    @Test
+    fun switchBarHidesOnlyGenericPowerDescriptions() {
+        fun subtitle(label: String): String? {
+            val spec = device(
+                "urn:miot-spec-v2:device:heater:0000A01A:test-1:1",
+                channel(2, "Heater", on.copy(description = label), "heater:0000780A"),
+            )
+            return (loadDeviceWidgets(spec, ChineseTranslateHelper).single() as SwitchBar).subtitle
+        }
+        for (label in listOf(" 开关 ", "电源开关", "switch status", "Power Switch", "On", "")) {
+            assertNull(label, subtitle(label))
+        }
+        assertEquals("夜灯开关", subtitle("夜灯开关"))
+        assertEquals("开关 2", subtitle("开关 2"))
+    }
+
+    @Test
+    fun translatedCameraNamesStillDistinguishLenses() {
+        val spec = device(
+            "urn:miot-spec-v2:device:camera:0000A01C:test-1:1",
+            channel(2, "Camera Control", service = "camera-control:0000783B"),
+            channel(3, "摄像头", service = "camera-control:0000783B"),
+        )
+        val cameras = loadDeviceWidgets(spec, ChineseTranslateHelper).filterIsInstance<SwitchBar>()
+        assertEquals(listOf("摄像头 1", "摄像头 2"), cameras.map { it.subtitle })
+    }
+
+    @Test
+    fun energyLabelDropsOnlyTheDisplayedUnitAndKeepsTheMeterScope() {
+        fun label(text: String, unit: String? = null): String {
+            val meter = on.copy(
+                description = text, format = "float", unit = unit,
+                type = "urn:miot-spec-v2:property:power-consumption:0000002F",
+            )
+            val spec = device(
+                "urn:miot-spec-v2:device:outlet:0000A002:cuco-cp5prd:1",
+                channel(10, "Power Consumption", meter, "power-consumption:0000780E"),
+            )
+            return loadDeviceWidgets(spec, ChineseTranslateHelper).single().descriptionTranslation
+        }
+        assertEquals("kWh", ValueUnit.fromProperty("power-consumption"))
+        assertEquals("kWh", ValueUnit.from("kwh"))
+        assertEquals("耗电量", label("耗电量，单位：1kwh"))
+        assertEquals("今日耗电量", label("今日耗电量, 单位: kWh", "kwh"))
+        assertEquals("耗电量，单位：0.1kWh", label("耗电量，单位：0.1kWh"))
+        assertEquals("耗电量，单位：1kWh", label("耗电量，单位：1kWh", "Wh"))
+    }
 
     @Test
     fun threeGangSwitchUsesServiceNamesAndOnlyWritesTheSelectedChannel() {

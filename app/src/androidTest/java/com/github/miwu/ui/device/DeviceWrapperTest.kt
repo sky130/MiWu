@@ -18,9 +18,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import miwu.android.R
 import miwu.android.icon.generated.icon.AndroidIcons
+import miwu.android.translate.AndroidTranslateHelper
 import miwu.android.wrapper.base.ViewMiwuWrapper
 import miwu.android.wrapper.common.ApplianceReadingWrapper
+import miwu.android.wrapper.common.NumberValueControllerWrapper
 import miwu.android.wrapper.common.SwitchBarWrapper
+import miwu.android.wrapper.fan.FanLevelControllerWrapper
 import miwu.android.wrapper.media.MediaMuteWrapper
 import miwu.android.wrapper.media.MediaVolumeWrapper
 import miwu.dispatchers.DispatcherModule
@@ -32,7 +35,6 @@ import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.manager.MiotDeviceManager
 import miwu.support.manager.WidgetLoader
 import miwu.support.mock.MockMiotDevice
-import miwu.support.translate.TranslateHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,9 +52,7 @@ class DeviceWrapperTest {
         override fun updateValue(siid: Int, piid: Int, value: Any) = error("渲染时不应写入")
         override fun doAction(siid: Int, aiid: Int, vararg input: Any) = error("渲染时不应执行动作")
     }
-    private val translator = object : TranslateHelper {
-        override fun translate(origin: String) = origin
-    }
+    private val translator = AndroidTranslateHelper
 
     @Test
     fun lightSwitchReflectsEachClickWithTheDeviceManager() = runBlocking {
@@ -89,6 +89,7 @@ class DeviceWrapperTest {
                 val wrapper = wrappers.single() as SwitchBarWrapper
                 wrapper.init()
                 val title = wrapper.view.findViewById<TextView>(R.id.title)
+                assertEquals(View.GONE, wrapper.view.findViewById<View>(R.id.sub_title).visibility)
                 assertEquals("开启", title.text)
                 assertTrue(wrapper.view.performClick())
                 assertEquals("关闭", title.text)
@@ -101,6 +102,32 @@ class DeviceWrapperTest {
         } finally {
             light.stop()
         }
+    }
+
+    @Test
+    fun thermostatDistinguishesAutomaticFanSpeedAndTargetTemperature() = onMain {
+        val wrappers = render("thermostat:0000A031:linp-th113:1", "thermostat:0000780A", listOf(
+            property(1, "on:00000006", "电源开关", "bool"),
+            property(3, "fan-level:00000016", "风机档位", "uint8").copy(
+                valueList = listOf(SpecAtt.Property.Value("Auto", 0), SpecAtt.Property.Value("High", 3)),
+            ),
+            property(5, "target-temperature:00000021", "", "float").copy(
+                unit = "celsius", valueRange = listOf(5, 35, 0.5),
+            ),
+        ))
+        val power = wrappers.filterIsInstance<SwitchBarWrapper>().single()
+        val fan = wrappers.filterIsInstance<FanLevelControllerWrapper>().single()
+        val target = wrappers.filterIsInstance<NumberValueControllerWrapper>().single()
+        power.onUpdateValue(false)
+        assertEquals(View.GONE, power.view.findViewById<View>(R.id.sub_title).visibility)
+        fan.onUpdateValue(0)
+        assertEquals("自动", fan.view.findViewById<TextView>(R.id.num).text)
+        assertEquals("风速", fan.view.findViewById<TextView>(R.id.desc).text)
+        target.onUpdateValue(20.5)
+        assertEquals("20.5°", target.view.findViewById<TextView>(R.id.num).text)
+        assertEquals("目标温度", target.view.findViewById<TextView>(R.id.desc).text)
+        assertEquals("调高目标温度", target.view.findViewById<View>(R.id.up).contentDescription)
+        wrappers.forEach { it.recycler() }
     }
 
     @Test

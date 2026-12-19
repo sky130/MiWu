@@ -22,7 +22,10 @@ class SwitchBar : SwitchControl() {
     override val icon get() = Icons.Power
     override val isMultiAttribute = true
 
-    // 多摄像头型号会分别上报每个镜头的开关。
+    // 主标题已显示「开启 / 关闭」，副标题只补充控制对象。
+    val subtitle: String?
+        get() = title.trim().takeUnless { it.isEmpty() || it.lowercase() in genericTitles }
+
     val title: String
         get() {
             if (serviceName == "light" && deviceType != "light") return serviceDescriptionTranslation
@@ -30,7 +33,14 @@ class SwitchBar : SwitchControl() {
             val cameras = miotSpecAtt.services.filter { it.name == serviceName }
             if (cameras.size <= 1) return descriptionTranslation
             val label = serviceDescriptionTranslation.ifBlank { serviceDescription }
-            if (cameras.count { it.descriptionTranslation == serviceDescriptionTranslation } == 1) return label
+            if (cameras.count { serviceLabel(it) == label } == 1) return label
             return "$label ${cameras.indexOfFirst { it.iid == siid } + 1}"
         }
+
+    private companion object {
+        val genericTitles = setOf(
+            "开关", "电源", "电源开关", "开关状态", "开启", "关闭",
+            "on", "on/off", "switch", "switch status", "power", "power switch",
+        )
+    }
 }

@@ -102,6 +102,45 @@ class ClimateDeviceTest {
     }
 
     @Test
+    fun mijiaAcPartner2UsesItsModeListAndSeparateFanControl() {
+        val widgets = load(
+            "urn:miot-spec-v2:device:air-conditioner:0000A004:lumi-mcn02:1",
+            service(
+                2, "air-conditioner:0000780F", power(),
+                property(2, "mode:00000008", "uint8").copy(valueList = values(0, "Auto", "Cool", "Dry", "Heat", "Fan")),
+                targetTemperature(3, 16, 30, 1),
+            ),
+            service(3, "fan-control:00007809", fan(1, 0, "Auto", "Low", "Medium", "High")),
+        )
+
+        assertEquals(setOf(2 to 1), widgets.filterIsInstance<SwitchButton>().single().propertyKeys())
+        assertEquals(listOf(0, 1, 2, 3, 4), widgets.filterIsInstance<ModeButton>().map { it.defaultValueOrNull })
+        assertEquals(16 to 30, widgets.filterIsInstance<NumberValueController>().single().valueRange)
+        val fan = widgets.filterIsInstance<FanLevelController>().single()
+        assertEquals(setOf(3 to 1), fan.propertyKeys())
+        assertEquals(listOf(0, 1, 2, 3), fan.valueList.map { it.value })
+        fan.dispatchProperty(3, 1, 0)
+        assertTrue(fan.canIncrease)
+        assertFalse(fan.canDecrease)
+        fan.dispatchProperty(3, 1, 3)
+        assertFalse(fan.canIncrease)
+        assertTrue(fan.canDecrease)
+    }
+
+    @Test
+    fun airConditionerSkipsUnrelatedFansAndWriteOnlyFanLevels() {
+        val level = fan(1, 0, "Auto", "Low", "High")
+        val widgets = load(
+            "urn:miot-spec-v2:device:air-conditioner:0000A004:test-1:1",
+            service(2, "air-conditioner:0000780F", power()),
+            service(3, "fan-control:00007809", level.copy(access = listOf("write"))),
+            service(4, "air-fresh:00007822", level),
+        )
+
+        assertTrue(widgets.single() is SwitchButton)
+    }
+
+    @Test
     fun airConditionOutletControlsTheAcAndFanWithoutTogglingTheIndicator() {
         val widgets = load(
             "urn:miot-spec-v2:device:air-condition-outlet:0000A045:ykkj-ykkds2:1:0000D01F",

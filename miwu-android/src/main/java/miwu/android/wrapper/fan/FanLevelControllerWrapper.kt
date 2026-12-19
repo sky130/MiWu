@@ -1,8 +1,9 @@
 package miwu.android.wrapper.fan
 
 import android.content.Context
-import miwu.android.databinding.MiotWidgetFanLevelBinding
+import miwu.android.databinding.MiotWidgetIntValueControllerBinding
 import miwu.android.wrapper.base.ViewMiwuWrapper
+import miwu.android.wrapper.common.showLabel
 import miwu.annotation.Wrapper
 import miwu.widget.FanLevelController
 
@@ -10,21 +11,19 @@ import miwu.widget.FanLevelController
 class FanLevelControllerWrapper(context: Context, private val controller: FanLevelController) :
     ViewMiwuWrapper<Int>(context, controller) {
 
-    private val binding by viewBinding(MiotWidgetFanLevelBinding::inflate)
+    private val binding by viewBinding(MiotWidgetIntValueControllerBinding::inflate)
     override val view get() = binding.root
 
     override fun initWrapper() {
-        binding.num.text = "-"
-        binding.numLarge.text = controller.maxLevel?.toString() ?: "-"
-        binding.plus.isEnabled = false
-        binding.minus.isEnabled = false
-        binding.plus.onClick { controller.increase() }
-        binding.minus.onClick { controller.decrease() }
+        binding.showLabel(descriptionTranslation)
+        binding.up.onClick { controller.increase() }
+        binding.down.onClick { controller.decrease() }
     }
 
     override fun onUpdateValue(value: Int) {
-        binding.num.text = value.toString()
-        binding.plus.isEnabled = controller.canIncrease
-        binding.minus.isEnabled = controller.canDecrease
+        binding.num.text = valueListOfOrNull(value)?.descriptionTranslation
+            ?.takeIf { it.isNotBlank() } ?: value.toString()
+        binding.up.isEnabled = controller.canIncrease
+        binding.down.isEnabled = controller.canDecrease
     }
 }

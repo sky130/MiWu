@@ -73,12 +73,12 @@ devices:
     mac: 00:00:00:00:00:00
     uid: "114514"
     roomName:
-  - name: Mock 空调伴侣
-    did: mock-ykkj-ac-outlet-ykkds2
-    model: ykkj.ac-outlet.ykkds2
-    specType: urn:miot-spec-v2:device:air-condition-outlet:0000A045:ykkj-ykkds2:1:0000D01F
+  - name: Mock 米家空调伴侣 2
+    did: mock-lumi-acpartner-mcn02
+    model: lumi.acpartner.mcn02
+    specType: urn:miot-spec-v2:device:air-conditioner:0000A004:lumi-mcn02:1
     category: environment
-    description: 空调电源、模式与风量复合控制
+    description: 空调电源、模式、目标温度与风量控制
     isOnline: true
     mac: 00:00:00:00:00:00
     uid: "114514"

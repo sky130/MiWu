@@ -26,7 +26,7 @@ object ValueUnit {
         Minutes -> "min"
         Pascal -> "Pa"
         Arcdegrees -> "Rad"
-        else -> unit
+        else -> if (unit.equals("kWh", ignoreCase = true)) "kWh" else unit
     }
 
     /**
@@ -35,7 +35,7 @@ object ValueUnit {
      * 部分属性是没有返回对应的单位的, 所以需要根据属性名来判断
      */
     fun fromProperty(name: String) = when (name) {
-        MiotSpec.Property.PowerConsumption -> "kwh"
+        MiotSpec.Property.PowerConsumption -> "kWh"
         MiotSpec.Property.ElectricCurrent -> "A"
         MiotSpec.Property.Voltage -> "V"
         MiotSpec.Property.Temperature -> "°C"

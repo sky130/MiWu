@@ -4,6 +4,7 @@ package miwu.support
 
 import kotlinx.coroutines.CancellationException
 import miwu.miot.model.spec.SpecAtt.Property.Value
+import miwu.miot.model.spec.SpecService
 import miwu.support.api.WidgetObserver
 import miwu.support.base.BaseMiwuWidget
 import miwu.support.manager.MiotDeviceManager
@@ -48,26 +49,29 @@ abstract class MiwuWidget<T>() : BaseMiwuWidget<T>() {
     override val valueStep get() = checkNotNull(valueStepOrNull) { "$propertyName 没有可用步长" }
     override val valueOriginUnit get() = field.valueOriginUnit
     override val valueUnit by lazy { ValueUnit.from(field.valueOriginUnit) }
-    override val valueList: List<Value> get() = this.field.valueList
+    // 只翻译展示副本，命令匹配仍使用规格的原始 description 和 value。
+    override val valueList: List<Value> by lazy {
+        field.valueList.map { item ->
+            item.copy().apply {
+                descriptionTranslation = translateHelper.translate(item.description, item.descriptionTranslation)
+            }
+        }
+    }
     override val allowWrite get() = field.allowWrite
     override val allowRead get() = field.allowRead
     override val allowNotify get() = field.allowNotify
     override val deviceType get() = field.deviceType
     override val Icons get() = field.icons
     override val descriptionTranslation by lazy {
-        // 如果已经在 miot-spec 有对应翻译, 则不再重复翻译
-        if (field.desc != field.descTranslation)
-            field.descTranslation
-        else
-            translateHelper.translate(field.desc)
+        val origin = description.ifBlank { propertyName.ifBlank { actionName } }
+        translateHelper.translate(origin, field.descTranslation)
     }
     override val serviceDescriptionTranslation by lazy {
-        // 如果已经在 miot-spec 有对应翻译, 则不再重复翻译
-        if (field.serviceDesc != field.serviceDescTranslation)
-            field.serviceDescTranslation
-        else
-            translateHelper.translate(field.serviceDesc)
+        translateHelper.translate(serviceDescription.ifBlank { serviceName }, field.serviceDescTranslation)
     }
+
+    protected fun serviceLabel(service: SpecService) =
+        translateHelper.translate(service.description.ifBlank { service.name }, service.descriptionTranslation)
 
     /**
      * 更新 Property

@@ -13,7 +13,10 @@ import miwu.support.mock.MockMiotDevice
 import miwu.support.translate.TranslateHelper
 
 /** 按生产注册表和页面加载顺序绑定，不连接真实设备。 */
-internal fun loadDeviceWidgets(spec: SpecAtt): List<MiwuWidget<*>> {
+internal fun loadDeviceWidgets(
+    spec: SpecAtt,
+    translator: TranslateHelper = TranslateHelper { it },
+): List<MiwuWidget<*>> {
     val device = MockMiotDevice("test", "test", "test", spec.type).copy(specType = spec.type)
     val manager = object : MiotDeviceManager() {
         override val state = MutableStateFlow<State>(State.Idle)
@@ -26,9 +29,6 @@ internal fun loadDeviceWidgets(spec: SpecAtt): List<MiwuWidget<*>> {
     val icons = Proxy.newProxyInstance(Icons::class.java.classLoader, arrayOf(Icons::class.java)) { _, _, _ ->
         NoneIcon
     } as Icons
-    val translator = object : TranslateHelper {
-        override fun translate(origin: String) = origin
-    }
     return WidgetLoader(device, manager, manager.layout, icons, translator).loadWidgets(spec).map {
         it.bind()
         it.widget

@@ -163,7 +163,7 @@ class ApplianceReading : MiwuWidget<String>() {
         get() {
             if (serviceName != "fridge-chamber" && peers.size <= 1) return descriptionTranslation
             val name = serviceDescriptionTranslation.ifBlank { serviceDescription }
-            val repeated = peers.count { it.descriptionTranslation == serviceDescriptionTranslation } > 1
+            val repeated = peers.count { serviceLabel(it) == name } > 1
             val channel = if (repeated) "$name ${peers.indexOfFirst { it.iid == siid } + 1}" else name
             return if (serviceName == "fridge-chamber") channel else "$channel · $descriptionTranslation"
         }

@@ -23,7 +23,7 @@ class PowerSwitchButton : SwitchButton() {
         miotSpecAtt.services.filter { service ->
             service.type.startsWith("urn:miot-spec-v2:service:$expectedService:") &&
                 service.properties.orEmpty().any(::accepts)
-        }.associate { it.iid to it.descriptionTranslation.ifBlank { it.description }.trim() }
+        }.associate { it.iid to serviceLabel(it) }
     }
 
     internal override val isAvailable get() = siid in channels
@@ -32,8 +32,7 @@ class PowerSwitchButton : SwitchButton() {
         get() {
             if (channels.size < 2) return super.title
             val channel = channels[siid] ?: return super.title
-            val name = serviceDescriptionTranslation.ifBlank { channel }.trim()
-            if (name.isNotBlank() && channels.values.count { it == channel } == 1) return name
-            return "${name.ifBlank { super.title }} ${channels.keys.indexOf(siid) + 1}".trim()
+            if (channel.isNotBlank() && channels.values.count { it == channel } == 1) return channel
+            return "${channel.ifBlank { super.title }} ${channels.keys.indexOf(siid) + 1}".trim()
         }
 }

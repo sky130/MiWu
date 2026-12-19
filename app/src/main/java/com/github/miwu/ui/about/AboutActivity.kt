@@ -27,4 +27,8 @@ class AboutActivity : ViewActivityX<Binding>(Binding::inflate) {
     fun startHelpActivity() {
         start<HelpActivity>()
     }
+
+    fun onAppIconClick() {
+        if (viewModel.onAppIconClicked()) start<DeveloperActivity>()
+    }
 }

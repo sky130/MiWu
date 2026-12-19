@@ -1,4 +1,6 @@
 <resources>
+    <string name="increase_value">调高%1$s</string>
+    <string name="decrease_value">调低%1$s</string>
     <string name="Straight">直吹风</string>
     <string name="Natural">自然风</string>
     <string name="Smart">智能风</string>
@@ -8,6 +10,7 @@
     <string name="Temperature">温度</string>
     <string name="relative_humidity">相对湿度</string>
     <string name="battery">电池电量</string>
+    <string name="card_insertion_state">插卡状态</string>
     <string name="pet_food_out">喂食机出粮</string>
     <string name="fan">风扇</string>
     <string name="Auto">自动</string>

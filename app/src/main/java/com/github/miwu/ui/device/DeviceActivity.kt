@@ -21,6 +21,7 @@ import miwu.miot.model.miot.MiotDevice
 import miwu.support.MiwuWidget
 import miwu.support.generated.wrapper.WrapperRegistry
 import miwu.support.layout.MiwuWidgetLayout
+import miwu.support.manager.MiotDeviceManager.CommandFailure
 import miwu.support.manager.MiotDeviceManager.Connection
 import miwu.support.manager.MiotDeviceManager.State
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -55,18 +56,14 @@ class DeviceActivity : ViewActivityX<Binding>(Binding::inflate) {
                 }
                 launch { manager.state.collect(::renderState) }
                 launch {
-                    manager.failures.collect {
-                        logger.warn("Device command failed", it.cause)
-                        AppR.string.device_command_failed.toast()
-                    }
+                    manager.failures.collect(::showCommandFailure)
                 }
                 launch {
-                    manager.connection.map { it::class }.distinctUntilChanged().collect {
-                        when (it) {
-                            Connection.Unavailable::class -> AppR.string.device_refresh_failed.toast()
-                            Connection.Degraded::class -> AppR.string.device_partial_data.toast()
+                    manager.connection.map { it is Connection.Unavailable }
+                        .distinctUntilChanged()
+                        .collect { unavailable ->
+                            if (unavailable) AppR.string.device_refresh_failed.toast()
                         }
-                    }
                 }
             }
         }
@@ -74,6 +71,14 @@ class DeviceActivity : ViewActivityX<Binding>(Binding::inflate) {
         viewModel.printDeviceInfo()
         updateFavoriteButton()
         manager.init()
+    }
+
+    private fun showCommandFailure(failure: CommandFailure) {
+        logger.warn("Device command {}", failure.reason, failure.cause)
+        when (failure.reason) {
+            CommandFailure.Reason.Rejected -> AppR.string.device_command_failed.toast()
+            CommandFailure.Reason.Unconfirmed -> AppR.string.device_command_unconfirmed.toast()
+        }
     }
 
     override fun onStart() {

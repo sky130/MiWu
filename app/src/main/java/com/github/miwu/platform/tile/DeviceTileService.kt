@@ -14,6 +14,7 @@ import com.github.miwu.R
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.DeviceIconRepository
 import com.github.miwu.domain.repository.FavoriteDeviceRepository
+import com.github.miwu.domain.repository.SettingsRepository
 import com.github.miwu.utils.Logger
 import kndroidx.KndroidConfig
 import kndroidx.KndroidX
@@ -45,6 +46,7 @@ import kndroidx.wear.tile.width
 import kndroidx.wear.tile.wrapContentHeight
 import kndroidx.wear.tile.wrapContentSize
 import miwu.miot.model.miot.MiotDevice
+import miwu.support.mock.MOCK_PREFIX
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
@@ -54,6 +56,7 @@ import org.koin.plugin.module.dsl.startKoin
 class DeviceTileService : LayoutTileService() {
     private val logger = Logger()
     private val favoriteDeviceRepository: FavoriteDeviceRepository by inject()
+    private val settingsRepository: SettingsRepository by inject()
     private val deviceIconRepository: DeviceIconRepository by inject()
     private val accountRepository: AccountRepository by inject()
 
@@ -88,12 +91,16 @@ class DeviceTileService : LayoutTileService() {
                 accountRepository.currentUser == null ->
                     Text(text = getString(R.string.tile_login_required))
 
-                favoriteDeviceRepository.devices.value.isEmpty() ->
+                visibleFavoriteDevices().isEmpty() ->
                     Text(text = getString(R.string.tile_no_devices))
 
-                else -> Page(favoriteDeviceRepository.devices.value)
+                else -> Page(visibleFavoriteDevices())
             }
         }
+    }
+
+    private fun visibleFavoriteDevices(): List<MiotDevice> = favoriteDeviceRepository.devices.value.filter {
+        settingsRepository.mockModeEnabled || !it.specType.orEmpty().startsWith(MOCK_PREFIX)
     }
 
     fun Any.Page(list: List<MiotDevice>) =

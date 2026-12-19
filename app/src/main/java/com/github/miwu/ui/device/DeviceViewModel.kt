@@ -4,11 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
-import miwu.dispatchers.IoDispatcher
-import miwu.dispatchers.UiDispatcher
+import com.github.miwu.BuildConfig
 import com.github.miwu.domain.gateway.MiotClientFactory
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.FavoriteDeviceRepository
+import com.github.miwu.domain.repository.SettingsRepository
 import com.github.miwu.domain.usecase.device.ResolveDeviceSessionUseCase
 import com.github.miwu.utils.Logger
 import kotlinx.coroutines.CoroutineDispatcher
@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import miwu.android.icon.generated.icon.AndroidIcons
 import miwu.android.translate.AndroidTranslateHelper
+import miwu.dispatchers.IoDispatcher
+import miwu.dispatchers.UiDispatcher
 import miwu.miot.model.miot.MiotDevice
 import miwu.miot.provider.MiotSpecAttrProvider
 import miwu.support.manager.MiotDeviceManager
@@ -30,6 +32,7 @@ class DeviceViewModel(
     @IoDispatcher private val workDispatcher: CoroutineDispatcher,
     private val accountRepository: AccountRepository,
     private val favoriteDeviceRepository: FavoriteDeviceRepository,
+    private val settingsRepository: SettingsRepository,
     private val specAttrProvider: MiotSpecAttrProvider,
     resolveDeviceSession: ResolveDeviceSessionUseCase,
     clientFactory: MiotClientFactory,
@@ -39,7 +42,6 @@ class DeviceViewModel(
     val sessionExpired = accountRepository.loginState.map { it.sessionId != session?.sessionId }
     val device: MiotDevice? = session?.device
     private val user = session?.user
-    private val miotDeviceClient = user?.let(clientFactory::createDeviceClient)
     val isFromTile = savedStateHandle.get<Boolean>("isFromTile") ?: false
     private var favorite = device?.let { current ->
         favoriteDeviceRepository.devices.value.any { it.did == current.did }
@@ -47,6 +49,8 @@ class DeviceViewModel(
     val isFavorite: Boolean get() = favorite
     private val managerDelegate = lazy {
         val currentDevice = device ?: return@lazy null
+        val forceMock = BuildConfig.DEBUG && settingsRepository.mockModeEnabled
+        val miotDeviceClient = if (forceMock) null else user?.let(clientFactory::createDeviceClient)
         MiotDeviceManager.build(
             miotDeviceClient,
             specAttrProvider,
@@ -55,7 +59,8 @@ class DeviceViewModel(
             AndroidCache(application),
             AndroidTranslateHelper,
             uiDispatcher,
-            workDispatcher
+            workDispatcher,
+            forceMock = forceMock,
         )
     }
     val manager by managerDelegate

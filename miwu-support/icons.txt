@@ -20,9 +20,12 @@ Fan
 Sleep
 Favorite
 Brightness
+Volume
+Mute
 FanLevel
 Clean
 Charge
+Pause
 Refresh
 StartSweep -> Clean
 StartCharge -> Charge

@@ -23,6 +23,11 @@ class MainActivity : ViewActivityX<Binding>(Binding::inflate), OnPageChangeListe
     val logger = Logger()
     private var navigatingToLogin = false
 
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshHomeIfMockModeChanged()
+    }
+
     override fun init() {
         binding.indicator.dotSize = adapter.list.size
         binding.viewPager.adapter = adapter

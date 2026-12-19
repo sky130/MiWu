@@ -19,6 +19,7 @@ abstract class SeekbarWrapper(context: Context, widget: MiwuWidget<Int>) :
     @SuppressLint("ClickableViewAccessibility")
     override fun initWrapper() {
         val range = controller.valueRangeOrNull
+        seekbar.contentDescription = descriptionTranslation
         seekbar.isEnabled = false
         if (range == null) return
         seekbar.setRange(range.first, range.second)

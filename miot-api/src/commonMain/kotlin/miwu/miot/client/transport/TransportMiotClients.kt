@@ -16,7 +16,7 @@ import miwu.miot.exception.MiotBusinessException
 import miwu.miot.exception.MiotClientException
 import miwu.miot.model.MiotResponse
 import miwu.miot.model.MiotUser
-import miwu.miot.model.actionOutputOrUnit
+import miwu.miot.model.actionOutput
 import miwu.miot.model.att.ActionList
 import miwu.miot.model.att.PropertyList
 import miwu.miot.model.miot.DeviceList
@@ -36,8 +36,8 @@ import miwu.miot.model.request.RunNewScene
 import miwu.miot.model.request.SetParams
 import miwu.miot.model.request.toGetDevices
 import miwu.miot.model.requireCodeSuccess
-import miwu.miot.model.requirePropertySuccess
 import miwu.miot.model.requireSuccess
+import miwu.miot.model.requireWriteSuccess
 import miwu.miot.utils.runCatchingSuspend
 
 abstract class TransportMiotHomeClient : MiotHomeClient {
@@ -110,7 +110,9 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
         // A batch read can contain both successful and failed properties. Keep the
         // successful values so the caller can update the widgets that are still
         // readable instead of discarding the whole response.
-        requestGetProperties(GetParams(params)).requireSuccess("Get device properties")
+        val response = requestGetProperties(GetParams(params)).requireSuccess("Get device properties")
+        if (response.result.all { it.did == device.did }) return@runCatchingSuspend response
+        response.copy(result = response.result.filterTo(PropertyList()) { it.did == device.did })
     }.recoverWithClientError { error ->
         MiotClientException.getDeviceAttFailed(device.did, error)
     }
@@ -119,8 +121,7 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
         val params = Array(att.size) { index ->
             att[index].run { SetParams.Att(device.did, siid, piid, value) }
         }
-        requestSetProperties(SetParams(params)).requirePropertySuccess("Set device properties")
-        Unit
+        requestSetProperties(SetParams(params)).requireWriteSuccess("Set device properties", params)
     }.recoverWithClientError { error ->
         MiotClientException.setDeviceAttFailed(device.did, error)
     }
@@ -131,11 +132,8 @@ abstract class TransportMiotDeviceClient : MiotDeviceClient {
         aiid: Int,
         vararg input: Any,
     ) = runCatchingSuspend {
-        requestAction(
-            ActionBody.Action(device.did, siid, aiid)
-                .apply { `in`.addAll(input) }
-                .body()
-        ).actionOutputOrUnit("Execute device action")
+        val action = ActionBody.Action(device.did, siid, aiid).apply { `in`.addAll(input) }
+        requestAction(action.body()).actionOutput("Execute device action", action)
     }.recoverWithClientError { error ->
         MiotClientException.actionFailed(device.did, siid, aiid, *input, cause = error)
     }

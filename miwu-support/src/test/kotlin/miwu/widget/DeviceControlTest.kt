@@ -157,6 +157,72 @@ class DeviceControlTest {
         assertTrue(other.propertyKeys().isEmpty())
     }
 
+    @Test
+    fun vacuumPrefersPauseAndBatteryDockAndDisplaysTheActualStatus() {
+        val status = property("status", 2, 1 to "Idle", 5 to "Sweeping", 6 to "Paused")
+        val mode = property("mode", 9, 1 to "Silent", 2 to "Strong")
+        val sweep = vacuumAction(1, "start-sweep")
+        val pause = vacuumAction(7, "pause-sweeping")
+        val alternateDock = vacuumAction(3, "stop-and-gocharge")
+        val vacuum = service("vacuum", 2, listOf(mode, status)).copy(actions = listOf(
+            sweep, vacuumAction(2, "stop-sweeping"), pause, alternateDock,
+        ))
+        val battery = service("battery", 3, emptyList()).copy(actions = listOf(vacuumAction(8, "start-charge")))
+        val widgets = loadDeviceWidgets(SpecAtt("test", listOf(vacuum, battery),
+            "urn:miot-spec-v2:device:vacuum:0000A006:xiaomi-pv32gl:2"))
+
+        assertEquals(setOf(2 to 2), widgets.filterIsInstance<StatusText>().single().propertyKeys())
+        val buttons = widgets.filterIsInstance<VacuumButton>()
+        assertEquals(listOf("start-sweep", "pause-sweeping", "start-charge"), buttons.map { it.actionName })
+        buttons.forEach { it.bind(manager) }
+        buttons[1].dispatchProperty(2, 2, 6)
+        assertEquals(true, buttons[1].replayed())
+        assertTrue(manager.actions.isEmpty())
+        buttons.forEach { it.click() }
+        assertEquals(listOf(2 to 1, 2 to 7, 3 to 8), manager.actions)
+    }
+
+    @Test
+    fun vacuumOnlyFallsBackToCommandsItCanCallWithoutArguments() {
+        val sweep = vacuumAction(1, "start-sweep").copy(`in` = listOf(9))
+        val stop = vacuumAction(2, "stop-sweeping")
+        val dock = vacuumAction(3, "stop-and-gocharge")
+        val vacuum = service("vacuum", 2, emptyList()).copy(actions = listOf(sweep, stop, dock))
+        val battery = service("battery", 3, emptyList()).copy(actions = listOf(
+            vacuumAction(1, "start-charge").copy(`in` = listOf(2)),
+        ))
+        val widgets = loadDeviceWidgets(SpecAtt("test", listOf(vacuum, battery),
+            "urn:miot-spec-v2:device:vacuum:0000A006:dji-romo:1"))
+        val buttons = widgets.filterIsInstance<VacuumButton>()
+
+        assertEquals(listOf("stop-sweeping", "stop-and-gocharge"), buttons.map { it.actionName })
+        buttons.forEach { button ->
+            button.bind(manager)
+            button.click()
+        }
+        assertEquals(listOf(2 to 2, 2 to 3), manager.actions)
+    }
+
+    private fun vacuumAction(id: Int, name: String) =
+        SpecAtt.Action(name, id, emptyList(), emptyList(), "urn:miot-spec-v2:action:$name:00002800")
+
+    @Test
+    fun vacuumCleanerUsesOnlyArgumentFreeDustCollectionPair() {
+        val status = property("status", 2, 1 to "Idle", 6 to "DustCollection")
+        val vacuum = service("vacuum-cleaner", 2, listOf(status)).copy(actions = listOf(
+            SpecAtt.Action("start-dust-arrest", 1, emptyList(), emptyList(), "urn:miot-spec-v2:action:start-dust-arrest:00002800"),
+            SpecAtt.Action("stop-dust-arrest", 2, emptyList(), emptyList(), "urn:miot-spec-v2:action:stop-dust-arrest:00002801"),
+        ))
+        val spec = SpecAtt("test", listOf(vacuum), "urn:miot-spec-v2:device:vacuum-cleaner:0000A06B:xiaomi-g40m:2").apply { initVariable() }
+        val button = loadDeviceWidgets(spec).filterIsInstance<DustCollectionButton>().single()
+        button.bind(manager)
+        assertTrue(button.canPress)
+        button.dispatchProperty(2, 2, 6)
+        assertTrue(button.replayed() == true)
+        button.press()
+        assertEquals(listOf(2 to 2), manager.actions)
+    }
+
     private fun <T> MiwuWidget<T>.replayed(): T? {
         var replayed: T? = null
         replayValue(object : WidgetObserver<T> {

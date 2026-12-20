@@ -84,6 +84,7 @@ class HomeRepositoryImpl(
             check(scene in data.scenes) { "场景不属于当前家庭" }
             active.client to data.home
         }
+        if (settingsRepository.mockModeEnabled) return@runCatchingSuspend
         client.runScene(home, scene).getOrThrow()
     }
 

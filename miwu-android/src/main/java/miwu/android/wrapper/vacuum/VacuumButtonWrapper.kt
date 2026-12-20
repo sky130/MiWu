@@ -1,6 +1,7 @@
 package miwu.android.wrapper.vacuum
 
 import android.content.Context
+import miwu.android.R
 import miwu.android.databinding.MiotWidgetListButtonBinding
 import miwu.android.view.binding.icon
 import miwu.android.view.binding.title
@@ -19,7 +20,13 @@ class VacuumButtonWrapper(context: Context, private val button: VacuumButton) :
 
     override fun initWrapper() {
         binding.icon(icon)
-        binding.title = descriptionTranslation
+        binding.title = context.getString(when (actionName) {
+            "pause-sweeping" -> R.string.vacuum_pause_sweeping
+            "stop-sweeping" -> R.string.vacuum_stop_sweeping
+            "start-charge", "stop-and-gocharge" -> R.string.vacuum_return_to_dock
+            else -> R.string.vacuum_start_sweeping
+        })
+        binding.on.contentDescription = binding.title
     }
 
     override fun onUpdateValue(value: Boolean) = binding.updateState(value)

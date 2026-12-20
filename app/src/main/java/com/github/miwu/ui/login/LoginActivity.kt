@@ -58,13 +58,52 @@ class LoginActivity : ViewActivityX<Binding>(Binding::inflate) {
     }
 
     private fun handleUiState(state: LoginViewModel.LoginUiState) {
-        val qr = state.qr
-        binding.qrcode.isVisible = qr is LoginViewModel.QrState.Waiting
-        binding.qrcode.setImageDrawable((qr as? LoginViewModel.QrState.Waiting)?.let {
-            QrCodeDrawable(QrData.Url(it.data), options)
-        })
-        binding.qrRetry.isVisible = qr is LoginViewModel.QrState.Failed
-        binding.qrHint.setText(when (qr) {
+        when (val qr = state.qr) {
+            LoginViewModel.QrState.Generating -> {
+                binding.qrcode.animate().cancel()
+                binding.qrLoading.animate().cancel()
+                binding.qrcode.isVisible = false
+                binding.qrcode.alpha = 0f
+                binding.qrLoading.isVisible = true
+                binding.qrLoading.alpha = 1f
+                binding.qrHint.isVisible = false
+            }
+
+            is LoginViewModel.QrState.Waiting -> {
+                binding.qrcode.animate().cancel()
+                binding.qrLoading.animate().cancel()
+                binding.qrcode.setImageDrawable(QrCodeDrawable(QrData.Url(qr.data), options))
+                binding.qrcode.isVisible = true
+                binding.qrcode.alpha = 0f
+                binding.qrLoading.isVisible = true
+                binding.qrLoading.alpha = 1f
+                binding.qrHint.isVisible = true
+                binding.qrLoading.animate()
+                    .alpha(0f)
+                    .setDuration(180L)
+                    .withEndAction {
+                        binding.qrLoading.isVisible = false
+                        binding.qrLoading.alpha = 1f
+                    }
+                    .start()
+                binding.qrcode.animate()
+                    .alpha(1f)
+                    .setDuration(260L)
+                    .start()
+            }
+
+            is LoginViewModel.QrState.Failed -> {
+                binding.qrcode.animate().cancel()
+                binding.qrLoading.animate().cancel()
+                binding.qrcode.isVisible = false
+                binding.qrcode.alpha = 0f
+                binding.qrLoading.isVisible = false
+                binding.qrLoading.alpha = 1f
+                binding.qrHint.isVisible = true
+            }
+        }
+        binding.qrRetry.isVisible = state.qr is LoginViewModel.QrState.Failed
+        binding.qrHint.setText(when (val qr = state.qr) {
             LoginViewModel.QrState.Generating -> R.string.login_qr_generating
             is LoginViewModel.QrState.Waiting -> R.string.plz_user_mi_app_scan_qrcode
             is LoginViewModel.QrState.Failed -> when (qr.reason) {

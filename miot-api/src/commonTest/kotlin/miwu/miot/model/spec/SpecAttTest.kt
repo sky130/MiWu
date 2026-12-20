@@ -5,6 +5,35 @@ import kotlin.test.assertEquals
 
 class SpecAttTest {
     @Test
+    fun staleEnumIndicesAndInvalidKeysDoNotDiscardOtherTranslations() {
+        val mode = property("uint8", null).copy(valueList = listOf(
+            SpecAtt.Property.Value("Auto", 7), SpecAtt.Property.Value("Cool", 11),
+        ))
+        val action = SpecAtt.Action("Start", 1, emptyList(), emptyList(), "urn:miot-spec-v2:action:start:00002801")
+        val service = SpecAtt.Service(listOf(action), "Fan", 2, listOf(mode), "urn:miot-spec-v2:service:fan:00007808")
+        val spec = SpecAtt("Fan", listOf(service), "urn:miot-spec-v2:device:fan:0000A005:test-1:1")
+        spec.initVariable()
+        val key = "service:002:property:001"
+        spec.convertLanguage(mapOf(
+            "service:002" to "风扇",
+            "$key:valuelist:007" to "不存在的下标",
+            "$key:valuelist:-1" to "无效下标",
+            "$key:valuelist:bad" to "错误",
+            "service:xxx" to "错误",
+            "service:002:event:001:valuelist:000" to "事件",
+            "$key:valuelist:000" to " null ",
+            "$key:valuelist:001" to " 制冷 ",
+            key to "模式",
+            "service:002:action:001" to "启动",
+        ))
+        spec.convertLanguage(mapOf(key to "  ", "service:002:action:001" to "NULL"))
+        assertEquals("风扇", service.descriptionTranslation)
+        assertEquals("模式", mode.descriptionTranslation)
+        assertEquals(listOf("Auto", "制冷"), mode.valueList?.map { it.descriptionTranslation })
+        assertEquals("启动", action.descriptionTranslation)
+    }
+
+    @Test
     fun defaultValueUsesFormatAndValidatedRange() {
         assertEquals(5, property("int32", listOf(5L, 10L, 1L)).getDefaultValue())
         assertEquals(5f, property("float", listOf(5, 10, 1)).getDefaultValue())

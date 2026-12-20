@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layoutDirection="ltr">
+
+    <miwu.android.view.app.FanSpeedSeekBar
+        android:id="@+id/seekbar"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/miot_control_height"
+        android:background="@null"
+        android:progressDrawable="@null"
+        android:thumb="@null" />
+
+    <androidx.appcompat.widget.AppCompatButton
+        android:id="@+id/auto"
+        android:layout_width="@dimen/miot_control_button_width"
+        android:layout_height="@dimen/miot_control_height"
+        android:background="@null"
+        android:fontFamily="@font/quicksand_bold"
+        android:gravity="bottom|center_horizontal"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:paddingBottom="9dp"
+        android:stateListAnimator="@null"
+        android:text="@string/fan_auto"
+        android:textColor="@color/fan_auto_text"
+        app:autoSizeMaxTextSize="11sp"
+        app:autoSizeMinTextSize="9sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+</FrameLayout>

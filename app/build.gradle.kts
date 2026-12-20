@@ -24,6 +24,7 @@ android {
         targetSdk = 35
         versionName = tag
         versionCode = getVersionInt(tag)
+        buildConfigField("boolean", "MOCK_MODE_AVAILABLE", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -49,6 +50,7 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             isDebuggable = true
+            buildConfigField("boolean", "MOCK_MODE_AVAILABLE", "true")
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-DEV"
         }

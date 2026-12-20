@@ -4,4 +4,5 @@ interface SettingsRepository {
     var selectedHomeId: Long
     var selectedOwnerId: Long
     var hasPendingCrash: Boolean
+    var mockModeEnabled: Boolean
 }

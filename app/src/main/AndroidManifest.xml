@@ -82,6 +82,10 @@
             android:exported="false"
             android:taskAffinity="" />
         <activity
+            android:name=".ui.about.DeveloperActivity"
+            android:exported="false"
+            android:taskAffinity="" />
+        <activity
             android:name=".ui.home.HomeActivity"
             android:exported="false"
             android:taskAffinity="" />

@@ -2,11 +2,27 @@ package miwu.support.layout
 
 import miwu.support.MiwuWidget
 import miwu.support.layout.MiwuWidgetLayout.Region
+import miwu.widget.FanLevelController
+import miwu.widget.NumberValueController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MiwuWidgetLayoutTest {
+    @Test
+    fun fanSpeedFollowsTargetsEvenWhenTheFanServiceComesFirst() {
+        val layout = MiwuWidgetLayout()
+        val fan = FanLevelController()
+        val temperature = NumberValueController()
+        val humidity = NumberValueController()
+        layout.add(Region.CONTROL_PANEL, fan)
+        layout.add(Region.CONTROL_PANEL, temperature)
+        layout.add(Region.CONTROL_PANEL, humidity)
+
+        val controls = buildList { layout.ControlPanel { add(it) } }
+        assertEquals(listOf(temperature, humidity, fan), controls)
+    }
+
     @Test
     fun keepsWidgetsInTheirRegionsAndClearsAllRegions() {
         val layout = MiwuWidgetLayout()

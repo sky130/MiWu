@@ -2,6 +2,7 @@ package com.github.miwu.data.home
 
 import com.github.miwu.BuildConfig
 import com.github.miwu.domain.model.HomeData
+import com.github.miwu.domain.repository.SettingsRepository
 import com.github.miwu.mock.GeneratedMockDevices
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -14,7 +15,10 @@ import miwu.miot.model.miot.MiotScene
 import org.koin.core.annotation.Singleton
 
 @Singleton
-class HomeDataLoader(@IoDispatcher private val ioDispatcher: CoroutineDispatcher) {
+class HomeDataLoader(
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    private val settingsRepository: SettingsRepository,
+) {
     class LoadedHome(val data: HomeData, val roomByDevice: Map<String, String>)
 
     suspend fun load(client: MiotHomeClient, home: MiotHome, sessionId: Long): LoadedHome = withContext(ioDispatcher) {
@@ -49,10 +53,18 @@ class HomeDataLoader(@IoDispatcher private val ioDispatcher: CoroutineDispatcher
     }
 
     private fun getMockDevices(): List<MiotDevice> =
-        if (BuildConfig.DEBUG && GeneratedMockDevices.enabled) GeneratedMockDevices.devices else emptyList()
+        if (BuildConfig.MOCK_MODE_AVAILABLE && settingsRepository.mockModeEnabled && GeneratedMockDevices.enabled) {
+            GeneratedMockDevices.devices
+        } else {
+            emptyList()
+        }
 
     private fun getMockRooms(): Map<String, String> =
-        if (BuildConfig.DEBUG && GeneratedMockDevices.enabled) GeneratedMockDevices.rooms else emptyMap()
+        if (BuildConfig.MOCK_MODE_AVAILABLE && settingsRepository.mockModeEnabled && GeneratedMockDevices.enabled) {
+            GeneratedMockDevices.rooms
+        } else {
+            emptyMap()
+        }
 
     private companion object {
         const val UNKNOWN_ROOM = "未知"

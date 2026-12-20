@@ -1,5 +1,6 @@
 package miwu.support.layout
 
+import miwu.annotation.widget.ControlPanel
 import miwu.support.MiwuWidget
 import miwu.support.layout.MiwuWidgetLayout.Region.*
 
@@ -17,7 +18,11 @@ class MiwuWidgetLayout {
 
     fun HeaderPanel(block: (MiwuWidget<*>) -> Unit) = traverse(HEADER_PANEL, block)
 
-    fun ControlPanel(block: (MiwuWidget<*>) -> Unit) = traverse(CONTROL_PANEL, block)
+    fun ControlPanel(block: (MiwuWidget<*>) -> Unit) {
+        regions[CONTROL_PANEL.ordinal]
+            .sortedBy { it.javaClass.getAnnotation(ControlPanel::class.java)?.order ?: 0 }
+            .forEach(block)
+    }
 
     fun Body(block: (MiwuWidget<*>) -> Unit) = traverse(BODY, block)
 

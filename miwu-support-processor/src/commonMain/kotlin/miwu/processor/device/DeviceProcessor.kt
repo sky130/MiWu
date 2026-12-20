@@ -3,12 +3,10 @@ package miwu.processor.device
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.processing.Resolver
-import com.google.devtools.ksp.processing.SymbolProcessor as Processor
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import com.squareup.kotlinpoet.jvm.jvmWildcard
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
 import miwu.annotation.Device
@@ -31,34 +29,18 @@ internal class DeviceProcessor(
     }
 
     private fun collectDeviceClasses(resolver: Resolver): Map<String, ClassName> {
-        val deviceMap = mutableMapOf<String, ClassName>()
+        val devices = sortedMapOf<String, ClassName>()
         resolver.getSymbolsWithAnnotation(Device::class.qualifiedName!!)
             .filterIsInstance<KSClassDeclaration>()
             .forEach { declaration ->
-                val model = extractDeviceModel(declaration)
-                if (model != null) {
-                    deviceMap[model] = declaration.toClassName()
-                } else {
-                    logger.warn("Failed to extract model from @Device annotation in ${declaration.qualifiedName?.asString()}")
+                for (model in declaration.deviceNames()) {
+                    val previous = devices.put(model, declaration.toClassName())
+                    if (model.isBlank() || previous != null) {
+                        logger.error("设备类型为空或重复注册：$model ($previous)", declaration)
+                    }
                 }
             }
-        return deviceMap
-    }
-
-    private fun extractDeviceModel(declaration: KSClassDeclaration): String? {
-        val deviceAnnotation = declaration.annotations
-            .firstOrNull { it.shortName.asString() == "Device" }
-        if (deviceAnnotation == null) {
-            logger.warn("@Device annotation not found on ${declaration.qualifiedName?.asString()}")
-            return null
-        }
-        val modelArgument = deviceAnnotation.arguments
-            .firstOrNull { it.name?.asString() == "model" }
-        if (modelArgument == null) {
-            logger.warn("'model' argument not found in @Device annotation on ${declaration.qualifiedName?.asString()}")
-            return null
-        }
-        return modelArgument.value as? String
+        return devices
     }
 
     private fun generateDeviceRegistry(deviceMap: Map<String, ClassName>) {
@@ -105,3 +87,9 @@ internal class DeviceProcessor(
         private const val PACKAGE_NAME = "miwu.support.generated.device"
     }
 }
+
+// 同一套组件可供多个设备类型复用，Mock 与正式注册必须使用相同的键。
+internal fun KSClassDeclaration.deviceNames(): List<String> = annotations
+    .filter { it.annotationType.resolve().declaration.qualifiedName?.asString() == Device::class.qualifiedName }
+    .mapNotNull { it.arguments.firstOrNull { arg -> arg.name?.asString() == "model" }?.value as? String }
+    .toList()

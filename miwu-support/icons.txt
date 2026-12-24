@@ -4,8 +4,8 @@
 // 3. 命名中间可以有空格
 //
 // 转换规则: 驼峰转下划线, 并且自动在开头加上 `ic_`, 如 ArrowUp -> ic_arrow_up
-ArrowUp
-ArrowDown
+ArrowUp -> PointUp
+ArrowDown -> PointDown
 CurtainOpen
 CurtainClose
 Down
@@ -17,12 +17,24 @@ Cool
 Dry
 Heat
 Fan
+Swing
+Mode
+Straight Wind -> Fan
+NaturalWind
+Mist
+Constant Humidity -> Dry
 Sleep
 Favorite
 Brightness
+Volume
+Mute
 FanLevel
 Clean
 Charge
+Previous
+Play
+Pause
+Next
 Refresh
 StartSweep -> Clean
 StartCharge -> Charge

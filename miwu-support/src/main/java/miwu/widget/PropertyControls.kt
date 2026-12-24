@@ -35,9 +35,12 @@ abstract class SeekbarControl : IntegerControl() {
     internal override fun accepts(property: SpecProperty) =
         super.accepts(property) && "read" in property.access && property.hasIntRange()
 
+    fun alignedProgress(progress: Int): Int? =
+        (field.boundProperty?.normalizeValue(progress) as? Number)?.toInt()
+
     fun setProgress(progress: Int) {
         if (!allowWrite || value == null) return
-        val target = (field.boundProperty?.normalizeValue(progress) as? Number)?.toInt() ?: return
+        val target = alignedProgress(progress) ?: return
         if (target != value) update(target)
     }
 }

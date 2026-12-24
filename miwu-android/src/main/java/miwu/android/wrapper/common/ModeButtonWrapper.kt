@@ -15,13 +15,15 @@ class ModeButtonWrapper(context: Context, private val button: ModeButton) : Miwu
     override val onClickView get() = binding.on
 
     override fun onUpdateValue(value: Int) {
-        binding.updateState(value == button.defaultValueOrNull)
+        binding.on.isSelected = value == button.defaultValueOrNull
+        binding.updateState(binding.on.isSelected)
     }
 
     override fun initWrapper() {
         binding.on.setIcon(icon)
         binding.on.isEnabled = button.allowWrite && button.defaultValueOrNull != null
         binding.desc.text = descriptionTranslation
+        binding.on.contentDescription = "${translateHelper.translate(propertyName)} · $descriptionTranslation"
     }
 
     override fun onClick() = button.select()

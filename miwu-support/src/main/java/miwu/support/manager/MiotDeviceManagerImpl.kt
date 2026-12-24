@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
@@ -14,14 +15,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import miwu.annotation.Widgets
 import miwu.icon.Icons
 import miwu.miot.client.MiotDeviceClient
 import miwu.miot.model.miot.MiotDevice
+import miwu.miot.model.spec.SpecAtt
 import miwu.miot.provider.MiotSpecAttrProvider
 import miwu.support.MiwuWidget
 import miwu.support.api.Cache
-import miwu.support.generated.device.DeviceRegistry
 import miwu.support.layout.MiwuWidgetLayout
 import miwu.support.mock.DefaultMockMiotDeviceClient
 import miwu.support.mock.MockMiotDeviceClient
@@ -33,42 +33,49 @@ typealias MiwuWidgetClass = Class<out MiwuWidget<*>>
 
 class MiotDeviceManagerImpl internal constructor(
     private val miot: MiotDeviceClient?,
-    val specAttrProvider: MiotSpecAttrProvider,
-    val device: MiotDevice,
-    val icons: Icons,
-    val cache: Cache,
-    val translateHelper: TranslateHelper,
-    val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    val callback: Callback? = null,
-    val mockMiotDeviceClient: MockMiotDeviceClientBuilder = ::DefaultMockMiotDeviceClient,
+    specAttrProvider: MiotSpecAttrProvider,
+    private val device: MiotDevice,
+    private val icons: Icons,
+    cache: Cache,
+    private val translateHelper: TranslateHelper,
+    uiDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val callback: Callback? = null,
+    private val mockMiotDeviceClient: MockMiotDeviceClientBuilder = ::DefaultMockMiotDeviceClient,
     private val deviceUrn: Urn = Urn.parseFrom(requireNotNull(device.specType)),
 ) : MiotDeviceManager() {
 
-    private class Batch(val generation: Long, dispatcher: CoroutineDispatcher) {
+    // 在主线程点击时立即预览，非 Android 调用方也按顺序处理读写结果。
+    private val uiDispatcher = (uiDispatcher as? MainCoroutineDispatcher)?.immediate
+        ?: uiDispatcher.limitedParallelism(1)
+
+    private inner class Batch(val generation: Long) {
         val job = SupervisorJob()
-        val scope = CoroutineScope(job + dispatcher)
+        val scope = CoroutineScope(job + workDispatcher)
         val polling = MutableStateFlow(true)
-        var commands: CommandExecutor? = null
+        var session: Session? = null
     }
 
-    private val mutableFailures = MutableSharedFlow<CommandFailure>(extraBufferCapacity = 16)
-    override val failures = mutableFailures.asSharedFlow()
-    private val mutableConnection = MutableStateFlow<Connection>(Connection.Idle)
-    override val connection = mutableConnection.asStateFlow()
-    private val specLoader = SpecLoader(device, specAttrProvider, cache)
     private val lifecycleLock = Any()
     private var activeBatch: Batch? = null
     private var generation = 0L
+    private val specLoader = SpecLoader(device, specAttrProvider, cache)
     private val emptyLayout = MiwuWidgetLayout()
+    private val session get() = synchronized(lifecycleLock) { activeBatch?.session }
+
     private val mutableState = MutableStateFlow<State>(State.Idle)
+    private val mutableConnection = MutableStateFlow<Connection>(Connection.Idle)
+    private val mutableFailures = MutableSharedFlow<CommandFailure>(extraBufferCapacity = 16)
+
     override val state = mutableState.asStateFlow()
+    override val connection = mutableConnection.asStateFlow()
+    override val failures = mutableFailures.asSharedFlow()
     override val layout get() = (state.value as? State.Ready)?.layout ?: emptyLayout
 
     override fun init() {
         val batch = synchronized(lifecycleLock) {
             if (activeBatch != null) return
-            Batch(++generation, workDispatcher).also {
+            Batch(++generation).also {
                 activeBatch = it
                 mutableState.value = State.Loading(it.generation)
             }
@@ -76,66 +83,39 @@ class MiotDeviceManagerImpl internal constructor(
         batch.scope.launch { runBatch(batch) }
     }
 
-    override fun pause() {
-        synchronized(lifecycleLock) { activeBatch?.polling?.value = false }
-    }
+    override fun pause() = setPolling(false)
 
-    override fun resume() {
-        synchronized(lifecycleLock) { activeBatch?.polling?.value = true }
-    }
+    override fun resume() = setPolling(true)
 
     override fun stop() {
-        val previous = synchronized(lifecycleLock) {
-            val batch = activeBatch
-            activeBatch = null
-            mutableConnection.value = Connection.Idle
-            mutableState.value = State.Idle
-            batch
+        val batch = synchronized(lifecycleLock) {
+            activeBatch.also { reset(State.Idle) }
         }
-        previous?.job?.cancel()
+        batch?.job?.cancel()
+    }
+
+    override fun updateValue(siid: Int, piid: Int, value: Any) {
+        session?.properties?.update(siid to piid) { value }
+    }
+
+    internal override fun updateRelative(
+        siid: Int,
+        piid: Int,
+        current: Any,
+        transform: (Any) -> Any?,
+    ) {
+        session?.properties?.update(siid to piid) { pending -> transform(pending ?: current) }
+    }
+
+    override fun doAction(siid: Int, aiid: Int, vararg input: Any) {
+        session?.action(siid, aiid, input)
     }
 
     private suspend fun runBatch(batch: Batch) {
-        var holders = emptyList<WidgetLoader.WidgetHolder>()
-        var ownedClient: MiotDeviceClient? = null
+        var session: Session? = null
         try {
-            val spec = specLoader.load()
-            val layout = MiwuWidgetLayout()
-            val loader = WidgetLoader(device, this, supportedWidgets(), layout, icons, translateHelper)
-            holders = loader.loadWidgets(spec)
-            val client = miot ?: mockMiotDeviceClient(deviceUrn.name, batch.scope, spec, device).also {
-                ownedClient = it
-                if (it is MockMiotDeviceClient) it.onInit()
-            }
-            val widgets = holders.map { it.widget }
-            val store = PropertyStore(spec, widgets)
-            val poller = PropertyPoller(dispatcher, client, device, store) { status ->
-                synchronized(lifecycleLock) {
-                    if (activeBatch === batch && batch.polling.value) mutableConnection.value = status
-                }
-            }
-            val commands = CommandExecutor(
-                batch.scope, dispatcher, client, device, widgets, store, poller,
-                isCurrent = { isCurrent(batch) },
-                onFailure = { if (isCurrent(batch)) mutableFailures.tryEmit(it) },
-            )
-            withContext(dispatcher) {
-                for (holder in holders) {
-                    ensureActive()
-                    holder.bind()
-                }
-                if (!isCurrent(batch)) return@withContext
-                callback?.onDeviceAttLoaded(spec)
-                synchronized(lifecycleLock) {
-                    if (activeBatch !== batch) return@withContext
-                    batch.commands = commands
-                    mutableState.value = State.Ready(batch.generation, layout)
-                }
-                if (isCurrent(batch)) callback?.onDeviceInitiated()
-            }
-            batch.polling.collectLatest { enabled ->
-                if (enabled && isCurrent(batch)) poller.run()
-            }
+            session = Session(batch, specLoader.load())
+            session.run()
         } catch (error: CancellationException) {
             finish(batch, State.Idle)
             throw error
@@ -143,42 +123,117 @@ class MiotDeviceManagerImpl internal constructor(
             finish(batch, State.Failed(batch.generation, error))
         } finally {
             batch.job.cancel()
-            try {
-                withContext(NonCancellable + dispatcher) { holders.forEach { it.recycler() } }
-            } finally {
-                ownedClient?.close()
-            }
+            session?.close()
+        }
+    }
+
+    private fun publishReady(batch: Batch, session: Session): Boolean = synchronized(lifecycleLock) {
+        if (activeBatch !== batch) return false
+        batch.session = session
+        mutableState.value = State.Ready(batch.generation, session.layout)
+        activeBatch === batch
+    }
+
+    private fun setPolling(enabled: Boolean) {
+        synchronized(lifecycleLock) { activeBatch?.polling?.value = enabled }
+    }
+
+    private fun updateConnection(batch: Batch, status: Connection) {
+        synchronized(lifecycleLock) {
+            if (activeBatch === batch && batch.polling.value) mutableConnection.value = status
+        }
+    }
+
+    private fun reportFailure(batch: Batch, failure: CommandFailure) {
+        synchronized(lifecycleLock) {
+            if (activeBatch === batch) mutableFailures.tryEmit(failure)
         }
     }
 
     private fun finish(batch: Batch, state: State) {
         synchronized(lifecycleLock) {
-            if (activeBatch !== batch) return
-            activeBatch = null
-            mutableConnection.value = Connection.Idle
-            mutableState.value = state
+            if (activeBatch === batch) reset(state)
         }
     }
 
-    private fun supportedWidgets(): Set<MiwuWidgetClass> {
-        val device = DeviceRegistry.registry[deviceUrn.name]?.java ?: return emptySet()
-        val widgets = device.getAnnotation(Widgets::class.java) ?: return emptySet()
-        return widgets.widgets.mapTo(mutableSetOf()) { it.java.asSubclass(MiwuWidget::class.java) }
+    private fun reset(state: State) {
+        activeBatch = null
+        mutableConnection.value = Connection.Idle
+        mutableState.value = state
     }
 
     private fun isCurrent(batch: Batch) = synchronized(lifecycleLock) { activeBatch === batch }
 
-    private val commands get() = synchronized(lifecycleLock) { activeBatch?.commands }
+    private inner class Session(private val batch: Batch, private val spec: SpecAtt) {
+        val layout = MiwuWidgetLayout()
+        private val holders = WidgetLoader(device, this@MiotDeviceManagerImpl, layout, icons, translateHelper)
+            .loadWidgets(spec)
+        private val client = miot ?: mockMiotDeviceClient(deviceUrn.name, batch.scope, spec, device)
+        private val scope = CoroutineScope(batch.job + uiDispatcher)
+        private val requests = DeviceRequests(client, device, workDispatcher)
+        private val poller = PropertyPoller(requests) { updateConnection(batch, it) }
 
-    override fun updateValue(siid: Int, piid: Int, value: Any) {
-        commands?.update(siid, piid) { value }
-    }
+        val properties = PropertyStore(
+            spec = spec,
+            widgets = holders.map { it.widget },
+            scope = scope,
+            requests = requests,
+            requestRefresh = poller::refresh,
+            onFailure = { reportFailure(batch, it) },
+        )
 
-    internal override fun updateRelative(siid: Int, piid: Int, current: Any, transform: (Any) -> Any?) {
-        commands?.update(siid, piid) { pending -> transform(pending ?: current) }
-    }
+        suspend fun run() {
+            if (miot == null && client is MockMiotDeviceClient) initializeMock(client)
+            withContext(uiDispatcher) {
+                if (!activate()) return@withContext
+                batch.polling.collectLatest { enabled ->
+                    if (enabled && isCurrent(batch)) poller.run(properties)
+                }
+            }
+        }
 
-    override fun doAction(siid: Int, aiid: Int, vararg input: Any) {
-        commands?.action(siid, aiid, input)
+        private fun initializeMock(mock: MockMiotDeviceClient) {
+            mock.onInit()
+            batch.scope.launch {
+                mock.failures.collect {
+                    reportFailure(batch, CommandFailure.Write(it.siid, it.piid, it.cause))
+                }
+            }
+        }
+
+        private fun activate(): Boolean {
+            for (holder in holders) {
+                scope.ensureActive()
+                holder.bind()
+            }
+            if (!isCurrent(batch)) return false
+            callback?.onDeviceAttLoaded(spec)
+            if (!publishReady(batch, this)) return false
+            callback?.onDeviceInitiated()
+            return true
+        }
+
+        fun action(siid: Int, aiid: Int, input: Array<out Any>) {
+            scope.launch {
+                requests.action(siid, aiid, input).onSuccess { output ->
+                    holders.forEach { it.widget.dispatchAction(siid, aiid, output) }
+                }.onFailure { error ->
+                    val reason = requests.failureReason(error)
+                    reportFailure(batch, CommandFailure.Action(siid, aiid, error, reason))
+                }
+                poller.refresh(Refresh.Immediate)
+            }
+        }
+
+        suspend fun close() {
+            try {
+                withContext(NonCancellable + uiDispatcher) {
+                    holders.forEach { it.recycler() }
+                }
+            } finally {
+                // 真实客户端由账号会话持有，只有本批次创建的 Mock 需要关闭。
+                if (miot == null) client.close()
+            }
+        }
     }
 }

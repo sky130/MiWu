@@ -2,4 +2,10 @@
 <resources>
     <dimen name="device_miwu_layout_margin_bottom">5dp</dimen>
     <dimen name="miot_widget_card_height">65dp</dimen>
+    <dimen name="miot_control_height">60dp</dimen>
+    <dimen name="miot_control_button_width">50dp</dimen>
+    <dimen name="miot_numeric_label_gap">3dp</dimen>
+    <dimen name="miot_numeric_content_offset">3dp</dimen>
+    <dimen name="miot_status_compact_size">32sp</dimen>
+    <dimen name="miot_status_min_size">18sp</dimen>
 </resources>

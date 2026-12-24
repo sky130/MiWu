@@ -18,7 +18,8 @@
 
         <ScrollView
             android:id="@+id/scroll"
-            style="@style/Wear.Scroll">
+            style="@style/Wear.Scroll"
+            android:scrollbars="none">
 
             <LinearLayout style="@style/Wear.Linear">
 
@@ -76,15 +77,28 @@
                     app:isVisible="@{activity.showQrCode}"
                     tools:ignore="UseCompoundDrawables">
 
-                    <ImageView
-                        android:id="@+id/qrcode"
+                    <com.github.miwu.view.SquareFrameLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginHorizontal="10dp"
-                        android:adjustViewBounds="true"
-                        android:contentDescription="@string/login_qr_code"
-                        android:onClick="@{() -> viewModel.requestQRCodeLogin()}"
-                        tools:src="@drawable/qr_code_stub" />
+                        android:background="@drawable/bg_qr_loading">
+
+                        <ImageView
+                            android:id="@+id/qrcode"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:adjustViewBounds="true"
+                            android:contentDescription="@string/login_qr_code"
+                            android:onClick="@{() -> viewModel.requestQRCodeLogin()}"
+                            tools:src="@drawable/qr_code_stub" />
+
+                        <com.github.miwu.view.QrLoadingView
+                            android:id="@+id/qr_loading"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:contentDescription="@string/login_qr_generating"
+                            android:visibility="gone" />
+                    </com.github.miwu.view.SquareFrameLayout>
 
                     <TextView
                         android:id="@+id/qr_hint"

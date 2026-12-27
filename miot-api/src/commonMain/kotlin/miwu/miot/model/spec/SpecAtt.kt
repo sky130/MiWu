@@ -3,6 +3,11 @@ package miwu.miot.model.spec
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonTransformingSerializer
+import kotlinx.serialization.builtins.ListSerializer
 import miwu.miot.model.JsonAnySerializer
 import miwu.support.urn.Urn
 import kotlin.collections.iterator
@@ -13,6 +18,14 @@ import kotlin.math.round
 typealias SpecService = SpecAtt.Service
 typealias SpecAction = SpecAtt.Action
 typealias SpecProperty = SpecAtt.Property
+
+/** Some public specs encode an action without output as JSON null. */
+private object ActionOutputSerializer : JsonTransformingSerializer<List<Any>>(
+    ListSerializer(JsonAnySerializer),
+) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element is JsonNull) JsonArray(emptyList()) else element
+}
 
 @Serializable
 data class SpecAtt(
@@ -45,7 +58,7 @@ data class SpecAtt(
     data class Property(
         @SerialName("access") val access: List<String>,
         @SerialName("description") val description: String,
-        @SerialName("format") val format: String,
+        @SerialName("format") val format: String = "",
         @SerialName("gatt-access") val gattAccess: List<@Serializable(with = JsonAnySerializer::class) Any>? = null,
         @SerialName("iid") val iid: Int,
         @SerialName("source") val source: Int? = null,
@@ -208,7 +221,9 @@ data class SpecAtt(
         @SerialName("description") val description: String,
         @SerialName("iid") val iid: Int,
         @SerialName("in") val `in`: List<@Serializable(with = JsonAnySerializer::class) Any>,
-        @SerialName("out") val `out`: List<@Serializable(with = JsonAnySerializer::class) Any>,
+        @SerialName("out")
+        @Serializable(with = ActionOutputSerializer::class)
+        val `out`: List<Any> = emptyList(),
         @SerialName("type") val type: String
     ) {
         @Transient

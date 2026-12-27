@@ -65,6 +65,7 @@ import miwu.support.MiwuWidget
 @Bind<Property>("teabar", "temperature")
 @Bind<Property>("boiler", "status")
 @Bind<Property>("fridge-chamber", "temperature")
+@Bind<Property>("fridge-chamber", "target-temperature")
 @Bind<Property>("kitchen-stove", "status")
 @Bind<Property>("smart-stove", "status")
 @Bind<Property>("door", "door-state")
@@ -136,6 +137,10 @@ class ApplianceReading : MiwuWidget<String>() {
         if (!property.hasExpectedStandardType()) return false
         if (property.source != null) return property.acceptsSource()
         if (!property.gattAccess.isNullOrEmpty()) return false
+        if (property.name == "target-temperature") {
+            return (property.isInteger() || property.format == "float") && property.unit == "celsius" &&
+                property.valueList.isNullOrEmpty() && property.parsedValueRange != null
+        }
         if (property.name == "card-insertion-state") {
             return property.format == "bool" && property.valueList.isNullOrEmpty()
         }
@@ -177,7 +182,12 @@ class ApplianceReading : MiwuWidget<String>() {
     internal override val isAvailable: Boolean
         get() {
             val property = this.field.boundProperty ?: return false
-            return getService(serviceName)?.matchesSource(property) == true
+            val service = getService(serviceName) ?: return false
+            if (propertyName == "target-temperature") {
+                if (deviceType != "fridge" || service.type.split(':').getOrNull(4) != "0000781A") return false
+                return service.properties.orEmpty().none { it.name == "temperature" && accepts(it) && service.matchesSource(it) }
+            }
+            return service.matchesSource(property)
         }
 
     private fun SpecService.matchesSource(property: SpecProperty): Boolean {
@@ -219,6 +229,7 @@ class ApplianceReading : MiwuWidget<String>() {
             val name = serviceDescriptionTranslation.ifBlank { serviceDescription }
             val repeated = peers.count { serviceLabel(it) == name } > 1
             val channel = if (repeated) "$name ${peers.indexOfFirst { it.iid == siid } + 1}" else name
+            if (propertyName == "target-temperature") return "$channel · 设定温度"
             return if (serviceName == "fridge-chamber") channel else "$channel · $descriptionTranslation"
         }
 
@@ -273,6 +284,7 @@ class ApplianceReading : MiwuWidget<String>() {
             "battery-level" to "urn:miot-spec-v2:property:battery-level:00000014",
             "charging-state" to "urn:miot-spec-v2:property:charging-state:00000015",
             "temperature" to "urn:miot-spec-v2:property:temperature:00000020",
+            "target-temperature" to "urn:miot-spec-v2:property:target-temperature:00000021",
             "relative-humidity" to "urn:miot-spec-v2:property:relative-humidity:0000000C",
             "illumination" to "urn:miot-spec-v2:property:illumination:0000004E",
             "soil-ec" to "urn:miot-spec-v2:property:soil-ec:00000084",

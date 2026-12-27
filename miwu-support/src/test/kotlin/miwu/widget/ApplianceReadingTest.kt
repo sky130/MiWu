@@ -216,6 +216,23 @@ class ApplianceReadingTest {
         assertEquals("--", item.display(2))
     }
 
+    @Test
+    fun fridgeShowsSetPointOnlyForChambersWithoutMeasuredTemperature() {
+        val target = remaining.copy(
+            type = "urn:miot-spec-v2:property:target-temperature:00000021", unit = "celsius",
+            format = "float", access = listOf("read", "write"), valueRange = listOf(-24, 8, 1),
+        )
+        val measured = target.copy(iid = 1, type = "urn:miot-spec-v2:property:temperature:00000020")
+        val cold = service(3, "fridge-chamber:0000781A", target, measured).copy(description = "冷藏室")
+        val frozen = service(4, "fridge-chamber:0000781A", target).copy(description = "冷冻室")
+        val type = "fridge:0000A00F:midjd-bf08s:4:0000D01E"
+        val readings = load(type, cold, frozen)
+        assertEquals(listOf("冷藏室", "冷冻室 · 设定温度"), readings.map { it.label })
+        assertTrue(readings.none { it.allowWrite })
+        assertEquals("-18", readings.last().display(-18))
+        assertTrue(load(type, frozen.copy(properties = listOf(target.copy(unit = null)))).isEmpty())
+    }
+
     private fun load(type: String, vararg services: SpecAtt.Service) = loadDeviceWidgets(
         SpecAtt("test", services.toList(), "urn:miot-spec-v2:device:$type").apply { initVariable() },
     ).map { it as ApplianceReading }

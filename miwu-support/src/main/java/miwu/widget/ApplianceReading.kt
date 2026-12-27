@@ -128,6 +128,44 @@ import miwu.support.MiwuWidget
 @Bind<Property>("nas-memory-management", "storage-free-space")
 @Bind<Property>("water-use-details", "temperature")
 @Bind<Property>("card-switch", "card-insertion-state")
+@Bind<Property>("towel-rack", "on")
+@Bind<Property>("towel-rack", "mode")
+@Bind<Property>("toilet", "on")
+@Bind<Property>("toilet", "status")
+@Bind<Property>("toilet", "seating-state")
+@Bind<Property>("gateway", "guard-mode")
+@Bind<Property>("gateway", "access-mode")
+@Bind<Property>("pet-feeder", "status")
+@Bind<Property>("pet-feeder", "on")
+@Bind<Property>("pet-feeder", "fault")
+@Bind<Property>("pet-drinking-fountain", "on")
+@Bind<Property>("fish-tank", "on")
+@Bind<Property>("fish-tank", "water-pump")
+@Bind<Property>("integrated-stove", "on")
+@Bind<Property>("induction-cooker", "temperature")
+@Bind<Property>("massager", "on")
+@Bind<Property>("massager", "mode")
+@Bind<Property>("massage", "on")
+@Bind<Property>("massage", "mode")
+@Bind<Property>("table", "mode")
+@Bind<Property>("table", "fault")
+@Bind<Property>("bed", "fault")
+@Bind<Property>("alertor", "on")
+@Bind<Property>("single-use-battery", "battery-level")
+@Bind<Property>("battery", "ble-battery-level")
+@Bind<Property>("battery", "status")
+@Bind<Property>("switch-sensor", "mode")
+@Bind<Property>("ptc-bath-heater", "mode")
+@Bind<Property>("ptc-bath-heater", "temperature")
+@Bind<Property>("diffuser", "mode")
+@Bind<Property>("diffuser", "status")
+@Bind<Property>("motor-controller", "fault")
+@Bind<Property>("camera-control", "night-shot")
+@Bind<Property>("motion-detection", "motion-detection")
+@Bind<Property>("video-doorbell", "night-shot")
+@Bind<Property>("projector", "on")
+@Bind<Property>("projector", "status")
+@Bind<Property>("audio-video-amplifier", "mode")
 class ApplianceReading : MiwuWidget<String>() {
     override val allowWrite get() = false
     override val isMultiAttribute = true
@@ -135,6 +173,7 @@ class ApplianceReading : MiwuWidget<String>() {
     internal override fun accepts(property: SpecProperty): Boolean {
         if ("read" !in property.access || !property.type.startsWith("urn:miot-spec-v2:property:")) return false
         if (!property.hasExpectedStandardType()) return false
+        if (property.name in ENUMERATION_PROPERTIES && property.valueList.isNullOrEmpty()) return false
         if (property.source != null) return property.acceptsSource()
         if (!property.gattAccess.isNullOrEmpty()) return false
         if (property.name == "target-temperature") {
@@ -183,6 +222,7 @@ class ApplianceReading : MiwuWidget<String>() {
         get() {
             val property = this.field.boundProperty ?: return false
             val service = getService(serviceName) ?: return false
+            if (serviceName == "battery" && propertyName == "status" && deviceType != "scale") return false
             if (propertyName == "target-temperature") {
                 if (deviceType != "fridge" || service.type.split(':').getOrNull(4) != "0000781A") return false
                 return service.properties.orEmpty().none { it.name == "temperature" && accepts(it) && service.matchesSource(it) }
@@ -191,16 +231,20 @@ class ApplianceReading : MiwuWidget<String>() {
         }
 
     private fun SpecService.matchesSource(property: SpecProperty): Boolean {
-        val source = property.source ?: return true
-        val serviceId = SOURCE_SERVICES[name] ?: return false
+        val source = property.source
+        if (source == null && property.name !in additionalProperties[name].orEmpty()) return true
+        val serviceId = SOURCE_SERVICES[name] ?: return source == null
         val urn = "urn:miot-spec-v2:service:$name:$serviceId"
         if (type != urn && !type.startsWith("$urn:")) return false
+        if (source == null) return true
         val supported = when (name) {
-            "battery", "door", "electronic-valve", "sleep-monitor" -> source == 1 || source == 4
+            "single-use-battery", "battery", "door", "electronic-valve", "sleep-monitor" -> source == 1 || source == 4
             "jump-rope" -> source == 3 || source == 4
             "pump", "charging-pile", "foot-bath", "treadmill", "safety-seat",
             "electric-blanket", "bed", "pet-drinking-fountain" -> source == 4
-            "rain-sensor" -> source == 1
+            "rain-sensor", "switch-sensor" -> source == 1
+            "massager" -> source == 1 || source == 3 || source == 4
+            "diffuser" -> source == 4
             else -> source == 1 && property.gattAccess.isNullOrEmpty()
         }
         if (!supported) return false
@@ -209,6 +253,7 @@ class ApplianceReading : MiwuWidget<String>() {
             "fridge-chamber" -> deviceType == "fridge"
             "rain-sensor" -> deviceType == "weather-sensor"
             "door" -> deviceType == "door" || deviceType == "lock" || deviceType == "safe-box"
+            "single-use-battery", "switch-sensor" -> deviceType == "remote-control"
             "battery" -> true
             else -> name == deviceType
         }
@@ -248,7 +293,9 @@ class ApplianceReading : MiwuWidget<String>() {
     }
 
     private fun booleanText(name: String, state: Boolean) = when (name) {
-        "on", "valve-switch" -> if (state) "已开启" else "已关闭"
+        "seating-state" -> if (state) "已落座" else "未落座"
+        "guard-mode" -> if (state) "已布防" else "已撤防"
+        "water-pump", "motion-detection", "on", "valve-switch" -> if (state) "已开启" else "已关闭"
         "card-insertion-state" -> if (state) "已插卡" else "未插卡"
         "pressure-present-state" -> if (state) "有压力" else "无压力"
         "water-shortage-status" -> if (state) "缺水" else "不缺水"
@@ -256,8 +303,56 @@ class ApplianceReading : MiwuWidget<String>() {
     }
 
     private companion object {
-        val ENUMERATION_PROPERTIES = setOf("status", "door-state", "charging-state", "rain-status", "ride-status", "sleep-state", "mode")
+        val ENUMERATION_PROPERTIES = setOf("status", "door-state", "charging-state", "rain-status", "ride-status", "sleep-state", "mode",
+            "access-mode", "fault", "night-shot")
+        val additionalProperties = mapOf(
+            "towel-rack" to setOf("on", "mode"),
+            "toilet" to setOf("on", "status", "seating-state"),
+            "gateway" to setOf("guard-mode", "access-mode"),
+            "pet-feeder" to setOf("status", "on", "fault"),
+            "pet-drinking-fountain" to setOf("on"),
+            "fish-tank" to setOf("on", "water-pump"),
+            "integrated-stove" to setOf("on"),
+            "induction-cooker" to setOf("temperature"),
+            "massager" to setOf("on", "mode"),
+            "massage" to setOf("on", "mode"),
+            "table" to setOf("mode", "fault"),
+            "bed" to setOf("fault"),
+            "alertor" to setOf("on"),
+            "single-use-battery" to setOf("battery-level"),
+            "battery" to setOf("ble-battery-level", "status"),
+            "switch-sensor" to setOf("mode"),
+            "ptc-bath-heater" to setOf("mode", "temperature"),
+            "diffuser" to setOf("mode", "status"),
+            "motor-controller" to setOf("fault"),
+            "camera-control" to setOf("night-shot"),
+            "motion-detection" to setOf("motion-detection"),
+            "video-doorbell" to setOf("night-shot"),
+            "projector" to setOf("on", "status"),
+            "audio-video-amplifier" to setOf("mode"),
+        )
         val SOURCE_SERVICES = mapOf(
+            "towel-rack" to "0000785D",
+            "toilet" to "00007877",
+            "gateway" to "00007875",
+            "pet-feeder" to "00007847",
+            "fish-tank" to "00007894",
+            "integrated-stove" to "00007868",
+            "induction-cooker" to "0000785E",
+            "massager" to "0000788E",
+            "massage" to "00007829",
+            "table" to "000078A0",
+            "alertor" to "0000788A",
+            "single-use-battery" to "0000793E",
+            "switch-sensor" to "00007828",
+            "ptc-bath-heater" to "0000783B",
+            "diffuser" to "00007833",
+            "motor-controller" to "00007832",
+            "camera-control" to "0000782F",
+            "motion-detection" to "0000784F",
+            "video-doorbell" to "00007863",
+            "projector" to "00007840",
+            "audio-video-amplifier" to "0000790C",
             "fridge-chamber" to "0000781A", "air-fryer" to "00007897", "card-switch" to "000078A4",
             "cooker" to "00007815", "kettle" to "00007813", "water-purifier" to "00007821",
             "water-heater" to "0000783E",
@@ -269,6 +364,14 @@ class ApplianceReading : MiwuWidget<String>() {
             "jump-rope" to "000078B1", "treadmill" to "00007851", "safety-seat" to "000078FA",
         )
         val STANDARD_PROPERTY_TYPES = mapOf(
+            "seating-state" to "urn:miot-spec-v2:property:seating-state:000000B8",
+            "water-pump" to "urn:miot-spec-v2:property:water-pump:000000F2",
+            "guard-mode" to "urn:miot-spec-v2:property:guard-mode:000000B6",
+            "access-mode" to "urn:miot-spec-v2:property:access-mode:000000DD",
+            "fault" to "urn:miot-spec-v2:property:fault:00000009",
+            "ble-battery-level" to "urn:miot-spec-v2:property:ble-battery-level:000000BD",
+            "night-shot" to "urn:miot-spec-v2:property:night-shot:00000057",
+            "motion-detection" to "urn:miot-spec-v2:property:motion-detection:00000056",
             "sleep-state" to "urn:miot-spec-v2:property:sleep-state:000000C9",
             "mode" to "urn:miot-spec-v2:property:mode:00000008",
             "tds-out" to "urn:miot-spec-v2:property:tds-out:0000002D",

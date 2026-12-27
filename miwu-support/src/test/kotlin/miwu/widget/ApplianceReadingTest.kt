@@ -233,6 +233,24 @@ class ApplianceReadingTest {
         assertTrue(load(type, frozen.copy(properties = listOf(target.copy(unit = null)))).isEmpty())
     }
 
+    @Test
+    fun additionalReadingsRequireTheCorrectServiceAndCloudReadPermission() {
+        val level = remaining.copy(
+            type = "urn:miot-spec-v2:property:battery-level:00000014", unit = "percentage",
+            format = "uint8", source = 4, valueRange = listOf(0, 100, 1), gattAccess = listOf("read"),
+        )
+        val remote = "remote-control:0000A001:test:1"
+        assertEquals("65", load(remote, service(2, "single-use-battery:0000793E", level)).single().display(65))
+        assertTrue(load(remote, service(2, "single-use-battery:0000793E", level.copy(access = emptyList()))).isEmpty())
+        val on = level.copy(type = "urn:miot-spec-v2:property:on:00000006", unit = null, format = "bool",
+            source = null, gattAccess = null, valueRange = null, access = listOf("read", "write"))
+        val rack = "towel-rack:0000A001:test:1"
+        val reading = load(rack, service(2, "towel-rack:0000785D", on)).single()
+        assertFalse(reading.allowWrite)
+        assertEquals("已开启", reading.display(true))
+        assertTrue(load(rack, service(2, "towel-rack:0000785D0", on)).isEmpty())
+    }
+
     private fun load(type: String, vararg services: SpecAtt.Service) = loadDeviceWidgets(
         SpecAtt("test", services.toList(), "urn:miot-spec-v2:device:$type").apply { initVariable() },
     ).map { it as ApplianceReading }

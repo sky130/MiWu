@@ -13,8 +13,8 @@ import miwu.widget.PortableReading
 class GestureSensor : MiwuDevice()
 
 @Device("scale")
-@DeviceServices
-@Widgets(PortableReading::class)
+@DeviceServices("battery")
+@Widgets(PortableReading::class, ApplianceReading::class)
 class BodyScale : MiwuDevice()
 
 @Device("scooter")

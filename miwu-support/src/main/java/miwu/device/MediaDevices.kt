@@ -6,6 +6,7 @@ import miwu.annotation.Mock
 import miwu.annotation.Widgets
 import miwu.mock.MediaMockClient
 import miwu.support.MiwuDevice
+import miwu.widget.ApplianceReading
 import miwu.widget.IntSeekbar
 import miwu.widget.MediaMute
 import miwu.widget.MediaPlayingState
@@ -22,7 +23,7 @@ class Television : MiwuDevice()
 @Device("projector")
 @Mock(MediaMockClient::class)
 @DeviceServices("speaker", "play-control", "ir-projector-control")
-@Widgets(MediaVolume::class, MediaMute::class, MediaPlayingState::class, MediaRemoteButton::class, IntSeekbar::class)
+@Widgets(MediaVolume::class, MediaMute::class, MediaPlayingState::class, MediaRemoteButton::class, IntSeekbar::class, ApplianceReading::class)
 class Projector : MiwuDevice()
 
 @Device("speaker")
@@ -40,7 +41,7 @@ class TvBox : MiwuDevice()
 @Device("audio-video-amplifier")
 @Mock(MediaMockClient::class)
 @DeviceServices("play-control")
-@Widgets(SwitchBar::class, MediaVolume::class, MediaMute::class, MediaPlayingState::class)
+@Widgets(ApplianceReading::class, SwitchBar::class, MediaVolume::class, MediaMute::class, MediaPlayingState::class)
 class AudioVideoAmplifier : MiwuDevice()
 
 @Device("split-tv")

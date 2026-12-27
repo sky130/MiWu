@@ -10,7 +10,7 @@ import miwu.widget.Text
 @Device("lock")
 @Device("safe-box")
 @Device("door")
-@DeviceServices("door", "battery")
+@DeviceServices("door", "battery", "motion-detection")
 @Widgets(ApplianceReading::class)
 class DoorMonitor : MiwuDevice()
 
@@ -44,7 +44,7 @@ class PlantMonitor : MiwuDevice()
 class PetMonitor : MiwuDevice()
 
 @Device("cat-litter-box")
-@DeviceServices("cat-toilet")
+@DeviceServices("cat-toilet", "ble-battery")
 @Widgets(ApplianceReading::class)
 class LitterBox : MiwuDevice()
 
@@ -89,10 +89,18 @@ class ExerciseMonitor : MiwuDevice()
 class HomeMonitor : MiwuDevice()
 
 // 只展示实际可读的电量和充电状态，不把蓝牙事件推断为当前值。
-@Device("electric-power")
 @Device("remote-control")
-@Device("night-light")
+@DeviceServices("battery", "single-use-battery", "switch-sensor")
+@Widgets(ApplianceReading::class)
+class RemoteBattery : MiwuDevice()
+
 @Device("massager")
+@DeviceServices("battery", "ble-battery")
+@Widgets(ApplianceReading::class)
+class Massager : MiwuDevice()
+
+@Device("electric-power")
+@Device("night-light")
 @Device("oral-irrigator")
 @Device("phone")
 @Device("toothbrush")

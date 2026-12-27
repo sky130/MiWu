@@ -7,9 +7,10 @@ import miwu.support.MiwuDevice
 import miwu.widget.*
 
 @Device("camera")
-@DeviceServices("camera-control")
+@DeviceServices("camera-control", "motion-detection")
 @Widgets(
-    SwitchBar::class
+    SwitchBar::class,
+    ApplianceReading::class,
 )
 class Camera : MiwuDevice()
 

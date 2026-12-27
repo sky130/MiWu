@@ -47,10 +47,14 @@ class TimedAppliance : MiwuDevice()
 @Device("water-faucet")
 @Device("shower")
 @Device("teabar")
-@Device("boiler")
 @DeviceServices
 @Widgets(ApplianceReading::class)
 class WaterAppliance : MiwuDevice()
+
+@Device("boiler")
+@DeviceServices("water-heater")
+@Widgets(ApplianceReading::class)
+class Boiler : MiwuDevice()
 
 @Device("water-purifier")
 @Mock(WaterPurifierMockClient::class)
@@ -77,8 +81,8 @@ class Hood : MiwuDevice()
 
 @Device("bath-heater")
 @Device("mirror")
-@DeviceServices("light")
-@Widgets(SwitchBar::class)
+@DeviceServices("light", "ptc-bath-heater")
+@Widgets(SwitchBar::class, ApplianceReading::class)
 class IntegratedLight : MiwuDevice()
 
 @Device("control-panel")

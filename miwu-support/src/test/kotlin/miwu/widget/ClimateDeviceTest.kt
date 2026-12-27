@@ -32,6 +32,22 @@ class ClimateDeviceTest {
     }
 
     @Test
+    fun portableFanReadsChargingStateWithoutEnablingGattControls() {
+        val device = "urn:miot-spec-v2:device:fan:0000A005:zw1688-y13:1"
+        val state = property(1034, "charging-state:00000015:zw1688-y13:1", "uint8").copy(
+            access = listOf("notify", "read"), source = 4, gattAccess = listOf("notify"),
+            valueList = values(0, "Not Charging", "Charging", "Full"),
+        )
+        val battery = service(2, "battery:00007805:zw1688-y13:1", state)
+        val fan = service(3, "fan:00007808", power().copy(access = emptyList(), gattAccess = listOf("read", "write")))
+        val reading = load(device, battery, fan).single() as ApplianceReading
+        assertEquals(setOf(2 to 1034), reading.propertyKeys())
+        assertFalse(reading.allowWrite)
+        val gatt = state.copy(access = listOf("notify"), gattAccess = listOf("read"))
+        assertTrue(load(device, battery.copy(properties = listOf(gatt)), fan).isEmpty())
+    }
+
+    @Test
     fun fanFallsBackToGearsWhenFineSpeedIsAmbiguousOrUnusable() {
         val gears = fan(2, 1, "Level1", "Level2")
         val speed = property(10, "speed-level:00000023", "uint8", listOf(1, 100, 1))

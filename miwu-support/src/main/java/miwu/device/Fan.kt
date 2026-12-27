@@ -7,11 +7,12 @@ import miwu.widget.*
 
 @Device("fan")
 @Mock(AirFlowMockClient::class)
-@DeviceServices("fan-control")
+@DeviceServices("fan-control", "battery")
 @Widgets(
     FanController::class,
     ModeButton::class,
     SwitchButton::class,
     SwitchBar::class,
+    ApplianceReading::class,
 )
 class Fan : MiwuDevice()

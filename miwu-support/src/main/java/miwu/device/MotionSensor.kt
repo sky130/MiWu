@@ -7,6 +7,6 @@ import miwu.support.MiwuDevice
 import miwu.widget.SensorReading
 
 @Device("motion-sensor")
-@DeviceServices
+@DeviceServices("customized-service-for-ble")
 @Widgets(SensorReading::class)
 class MotionSensor : MiwuDevice()

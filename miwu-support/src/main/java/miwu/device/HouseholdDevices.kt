@@ -5,6 +5,7 @@ import miwu.annotation.DeviceServices
 import miwu.annotation.Widgets
 import miwu.support.MiwuDevice
 import miwu.widget.HouseholdReading
+import miwu.widget.VisionReading
 
 @Device("mattress")
 @Device("robot")
@@ -28,5 +29,12 @@ class RollerShutter : MiwuDevice()
 @Device("beauty-instrument")
 @Device("rangefinder")
 @Device("engraving-machine")
+@Device("tracker")
+@Device("timer")
 @Widgets(HouseholdReading::class)
 class HouseholdVendorReadings : MiwuDevice()
+
+@Device("pet-toy")
+@DeviceServices("ambient-light", "ai-detection")
+@Widgets(HouseholdReading::class, VisionReading::class)
+class PetToy : MiwuDevice()

@@ -9,6 +9,8 @@ import miwu.support.MiwuWidget
 
 @Widget
 @Header
+@Bind<Property>("custom", "battery")
+@Bind<Property>("custom", "volume-control")
 @Bind<Property>("mattress", "on")
 @Bind<Property>("mattress", "status")
 @Bind<Property>("sperker", "play-pause")
@@ -79,10 +81,17 @@ class HouseholdReading : MiwuWidget<String>() {
         val piid: Int? = null,
         val specUnit: String? = null,
         val displayUnit: String? = null,
+        val uint8Max: Int? = null,
     ) {
         fun accepts(property: SpecProperty): Boolean {
             if (property.type != propertyUrn || (piid != null && property.iid != piid) || "read" !in property.access) {
                 return false
+            }
+            if (uint8Max != null) {
+                val range = property.parsedValueRange ?: return false
+                if (property.format != "uint8" || range.min.toDouble() != 0.0 ||
+                    range.max.toDouble() != uint8Max.toDouble() || range.step.toDouble() != 1.0
+                ) return false
             }
             return when (kind) {
                 Kind.State -> property.isInteger() && !property.valueList.isNullOrEmpty()
@@ -104,6 +113,42 @@ class HouseholdReading : MiwuWidget<String>() {
         private const val BEDSTAND = "urn:miot-spec-v2:device:bedstand:0000A0D9:qushui-box:1"
 
         private val profiles = listOf(
+            Profile(
+                setOf("urn:miot-spec-v2:device:pet-toy:0000A0B5:miot-ff:1"),
+                "urn:miot-spec-v2:service:ambient-light:0000789D:miot-ff:1",
+                listOf(Reading("urn:miot-spec-v2:property:on:00000006:miot-ff:1", "氛围灯", Kind.Switch, piid = 1)),
+                siid = 2,
+            ),
+            Profile(
+                setOf("urn:miot-spec-v2:device:tracker:0000A039:913101-d1:1"),
+                "urn:913101-spec:service:custom:00007801:913101-d1:1",
+                listOf(
+                    Reading(
+                        "urn:913101-spec:property:battery:00000007:913101-d1:1",
+                        "电量",
+                        Kind.Number,
+                        piid = 7,
+                        uint8Max = 100,
+                        specUnit = "percentage",
+                        displayUnit = "%",
+                    ),
+                ),
+                siid = 2,
+            ),
+            Profile(
+                setOf("urn:miot-spec-v2:device:timer:0000A0BD:hoto-kt:1"),
+                "urn:hoto-spec:service:custom:00007801:hoto-kt:1",
+                listOf(
+                    Reading(
+                        "urn:hoto-spec:property:volume-control:00000001:hoto-kt:1",
+                        "音量档位",
+                        Kind.Number,
+                        piid = 1,
+                        uint8Max = 2,
+                    ),
+                ),
+                siid = 6,
+            ),
             mattressSwitch("fr1698-atm180:1"),
             mattressSwitch("fr1698-atbb50:1"),
             dualMattress("musi-mw1:1"),

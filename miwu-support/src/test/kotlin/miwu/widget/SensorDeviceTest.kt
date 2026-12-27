@@ -79,6 +79,23 @@ class SensorDeviceTest {
     }
 
     @Test
+    fun smokeTemperatureIsShownWhenTheDeviceExposesAReadableValue() {
+        val reading = load(
+            "urn:miot-spec-v2:device:smoke-sensor:0000A023:xiaomi-yg2:1:0000D020",
+            service(2, "smoke-sensor:00007838",
+                property(1001, "temperature:00000020", "float", "celsius"),
+            ),
+        ).single() as SensorReading
+        assertEquals(setOf(2 to 1001), reading.propertyKeys())
+        assertEquals("32.5", reading.display(32.5))
+        assertEquals("--", reading.display(Double.NaN))
+        assertTrue(load(
+            "urn:miot-spec-v2:device:smoke-sensor:0000A023:xiaomi-yg2:1:0000D020",
+            service(2, "smoke-sensor:00007838", property(1001, "temperature:00000020", "float", "kelvin")),
+        ).isEmpty())
+    }
+
+    @Test
     fun booleanMeaningsAreSpecificToEachSensorAndInvalidReportsClearTheLastState() {
         fun checkState(urn: String, service: String, id: Int, type: String, yes: String, no: String) {
             val reading = load(urn, service(2, service, property(id, type, "bool"))).single() as SensorReading
@@ -129,6 +146,62 @@ class SensorDeviceTest {
         ).single() as SensorReading
         assertEquals(setOf(2 to 1001), duration.propertyKeys())
         assertEquals("0 Minutes", duration.display(0))
+    }
+
+    @Test
+    fun shuseMotionSensorShowsItsReadableArmingMode() {
+        val mode = property(1019, "customized-property-2:0000012C:shuse-ss20:1", "uint8").copy(
+            source = 4,
+            valueList = values(0 to "Deployment", 1 to "Deployment-Mute", 2 to "Retreat"),
+        )
+        val urn = "urn:miot-spec-v2:device:motion-sensor:0000A014:shuse-ss20:1:0000D013"
+        val ble = service(4, "customized-service-for-ble:000078B4:shuse-ss20:1", mode)
+        val reading = load(urn, ble).single() as SensorReading
+        assertEquals("布防模式", reading.descriptionTranslation)
+        assertTrue(!reading.allowWrite)
+        assertTrue(load(urn.replace("ss20", "ss21"), ble).isEmpty())
+        assertTrue(load(urn, ble.copy(iid = 5)).isEmpty())
+        for (invalid in listOf(
+            mode.copy(iid = 1018),
+            mode.copy(valueList = values(0 to "On", 1 to "Off")),
+            mode.copy(access = listOf("notify"), gattAccess = listOf("read")),
+        )) {
+            assertTrue(load(urn, ble.copy(properties = listOf(invalid))).isEmpty())
+        }
+        assertEquals("--", reading.display(1.5))
+        assertEquals(setOf(4 to 1019), reading.propertyKeys())
+        assertEquals("已布防", reading.display(0))
+        assertEquals("静音布防", reading.display(1))
+        assertEquals("已撤防", reading.display(2))
+    }
+
+    @Test
+    fun motionStatusIgnoresBluetoothAndProximityOnTheSameService() {
+        val device = "urn:miot-spec-v2:device:motion-sensor:0000A014:ainice-bt:2"
+        val motion = property(21, "status:00000007:ainice-bt:1", "bool")
+        val main = service(2, "motion-sensor:00007825:ainice-bt:1", motion.copy(iid = 4), motion.copy(iid = 16), motion)
+        val reading = load(device, main).single() as SensorReading
+        assertTrue(load(device, main.copy(properties = listOf(motion.copy(iid = 4)))).isEmpty())
+        assertTrue(load(device.replace("ainice", "other"), main).isEmpty())
+        assertTrue(load(device, main.copy(type = main.type.replace("00007825", "00000000"))).isEmpty())
+        assertEquals(setOf(2 to 21), reading.propertyKeys())
+        assertEquals("有移动", reading.display(true))
+        assertEquals("无移动", reading.display(false))
+    }
+
+    @Test
+    fun submersionStatusEnumIsDisplayedWhenStatePropertyIsMissing() {
+        val status = property(1, "status:00000007", "uint8").copy(
+            valueList = values(0 to "Dry", 1 to "Wet"),
+        )
+        val reading = load(
+            "urn:miot-spec-v2:device:submersion-sensor:0000A024:vendor-status:1",
+            service(2, "submersion-sensor:00007839", status),
+        ).single() as SensorReading
+
+        assertEquals(setOf(2 to 1), reading.propertyKeys())
+        assertEquals("Dry", reading.display(0))
+        assertEquals("Wet", reading.display(1))
     }
 
     @Test

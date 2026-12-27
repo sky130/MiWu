@@ -26,6 +26,17 @@ import miwu.support.MiwuWidget
 @Bind<Property>("indicator-light", "saturability")
 class VisionReading : MiwuWidget<String>() {
     override val allowWrite get() = false
+    override val isMultiAttribute = true
+
+    internal override val isAvailable: Boolean
+        get() {
+            if (deviceType != "pet-toy") return true
+            return miotSpecAtt.type == "urn:miot-spec-v2:device:pet-toy:0000A0B5:miot-888:1" &&
+                siid == 2 && piid == 5 &&
+                miotSpecAtt.services.singleOrNull { it.iid == siid }?.type ==
+                    "urn:miot-spec-v2:service:ai-detection:000078C8:miot-888:1" &&
+                this.field.boundProperty?.type == "urn:miot-spec-v2:property:pet-detection-switch:000001AD:miot-888:1"
+        }
 
     internal override fun accepts(property: SpecProperty): Boolean {
         if ("read" !in property.access || property.source != null || !property.gattAccess.isNullOrEmpty()) {
@@ -60,6 +71,7 @@ class VisionReading : MiwuWidget<String>() {
 
     val label: String
         get() {
+            if (deviceType == "pet-toy") return "宠物检测"
             val service = serviceDescriptionTranslation.ifBlank { serviceDescription }
             val property = descriptionTranslation.ifBlank { description }
             return if (service.isBlank()) property else "$service · $property"

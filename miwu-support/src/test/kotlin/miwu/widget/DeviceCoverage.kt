@@ -16,9 +16,24 @@ fun main(args: Array<String>) {
     output.parentFile.mkdirs()
     output.bufferedWriter().use { report ->
         for (file in specs) {
-            val spec = json.decodeFromString(SpecAtt.serializer(), file.readText()).apply { initVariable() }
-            val type = Urn.parseFrom(spec.type).name
-            val widgets = loadDeviceWidgets(spec)
+            val spec = try {
+                json.decodeFromString(SpecAtt.serializer(), file.readText()).apply { initVariable() }
+            } catch (error: Exception) {
+                report.appendLine("${file.nameWithoutExtension}\tfalse\t!parse:${error::class.simpleName}")
+                continue
+            }
+            val type = try {
+                Urn.parseFrom(spec.type).name
+            } catch (error: Exception) {
+                report.appendLine("${spec.type}\tfalse\t!urn:${error::class.simpleName}")
+                continue
+            }
+            val widgets = try {
+                loadDeviceWidgets(spec)
+            } catch (error: Exception) {
+                report.appendLine("${spec.type}\t${type in DeviceRegistry.registry}\t!load:${error::class.simpleName}")
+                continue
+            }
             val keys = widgets.map { widget ->
                 val service = spec.services.single { it.iid == widget.siid }
                 val key = if (widget.aiid >= 0) {

@@ -117,6 +117,50 @@ class ApplianceReadingTest {
     }
 
     @Test
+    fun cookerPollsProgramAndTimeOnlyFromStandardCloudProperties() {
+        val cooker = "cooker:0000A00B:xiaomi-cmft3:2:0000D06B"
+        val state = status.copy(iid = 1, source = 1)
+        val time = remaining.copy(iid = 7, source = 1)
+        val program = service(2, "cooker:00007815:xiaomi-cmft3:1:0000D06B", state, time)
+        val readings = load(cooker, program)
+        assertEquals(listOf(2 to 1, 2 to 7), readings.flatMap { it.propertyKeys() })
+        assertEquals("Busy", readings.first().display(3))
+        assertEquals("36", readings.last().display(36))
+        assertTrue(readings.none { it.allowWrite })
+        for (invalid in listOf(
+            time.copy(source = 4), time.copy(unit = "percentage"), time.copy(format = "float"),
+            time.copy(type = "urn:miot-spec-v2:property:left-time:0000003C0"),
+            state.copy(valueList = emptyList()), state.copy(access = listOf("notify")),
+        )) {
+            assertTrue(load(cooker, program.copy(properties = listOf(invalid))).isEmpty())
+        }
+        assertTrue(load(cooker, service(2, "cooker:000078150", state)).isEmpty())
+    }
+
+    @Test
+    fun toothbrushUsesCloudReadEvenWhenBatteryAlsoSupportsGatt() {
+        val toothbrush = "toothbrush:0000A07E:xiaomi-cn01:1"
+        val level = SpecAtt.Property(
+            access = listOf("notify", "read"), description = "Battery Level", format = "uint8", iid = 1003,
+            type = "urn:miot-spec-v2:property:battery-level:00000014:xiaomi-cn01:1",
+            unit = "percentage", valueRange = listOf(0, 100, 1), source = 4, gattAccess = listOf("read", "notify"),
+        )
+        val battery = service(3, "battery:00007805:xiaomi-cn01:1", level)
+        val reading = load(toothbrush, battery).single()
+        assertEquals(setOf(3 to 1003), reading.propertyKeys())
+        assertEquals("58", reading.display(58))
+        assertFalse(reading.allowWrite)
+        for (invalid in listOf(
+            level.copy(access = listOf("notify")), level.copy(access = emptyList()), level.copy(source = 3),
+            level.copy(unit = null), level.copy(format = "string"),
+            level.copy(type = "urn:miot-spec-v2:property:battery-level:00000001"),
+        )) {
+            assertTrue(load(toothbrush, battery.copy(properties = listOf(invalid))).isEmpty())
+        }
+        assertTrue(load(toothbrush, service(3, "battery:000078050", level)).isEmpty())
+    }
+
+    @Test
     fun waterPurifierDistinguishesFilterLifeByServiceAndHidesAmbiguousNames() = runTest {
         val life = SpecAtt.Property(
             access = listOf("read", "notify"), description = "Filter Life Level", format = "uint8", iid = 1,

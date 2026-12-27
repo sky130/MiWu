@@ -133,17 +133,11 @@ class ApplianceReading : MiwuWidget<String>() {
 
     internal override fun accepts(property: SpecProperty): Boolean {
         if ("read" !in property.access || !property.type.startsWith("urn:miot-spec-v2:property:")) return false
-        if (!property.gattAccess.isNullOrEmpty()) return false
         if (!property.hasExpectedStandardType()) return false
-        if (property.source != null && property.source != 1) return false
+        if (property.source != null) return property.acceptsSource()
+        if (!property.gattAccess.isNullOrEmpty()) return false
         if (property.name == "card-insertion-state") {
             return property.format == "bool" && property.valueList.isNullOrEmpty()
-        }
-        if (property.source == 1) return when (property.name) {
-            "temperature" -> (property.isInteger() || property.format == "float") && property.valueList.isNullOrEmpty() &&
-                (property.unit == null || property.unit == "celsius" || property.unit == "fahrenheit")
-            "status" -> property.isInteger() && !property.valueList.isNullOrEmpty()
-            else -> false
         }
         if (property.format == "bool") return booleanText(property.name, true) != null
         if (!property.valueList.isNullOrEmpty()) return property.isInteger()
@@ -163,26 +157,58 @@ class ApplianceReading : MiwuWidget<String>() {
         return type == expected || type.startsWith("$expected:")
     }
 
-    // 等服务实例绑定后再核对 source=1 的标准读数，避免把同名属性放行到其他设备。
-    internal override val isAvailable: Boolean
-        get() = this.field.boundProperty?.source == null || getService(serviceName)?.matchesSource() == true
-
-    private fun SpecService.matchesSource(): Boolean {
-        val expected = when {
-            deviceType == "fridge" && propertyName == "temperature" -> "fridge-chamber:0000781A"
-            deviceType == "air-fryer" && propertyName == "status" -> "air-fryer:00007897"
-            deviceType == "card-switch" && propertyName == "card-insertion-state" -> "card-switch:000078A4"
-            else -> return false
+    // access 中已确认 read，额外声明的 GATT 权限不影响已核对的云端读数。
+    private fun SpecProperty.acceptsSource(): Boolean {
+        if (name == "card-insertion-state") return source == 1 && format == "bool" && valueList.isNullOrEmpty()
+        if (!valueList.isNullOrEmpty()) return isInteger() && name in ENUMERATION_PROPERTIES
+        return when (name) {
+            "on", "valve-switch", "pressure-present-state", "water-shortage-status" -> format == "bool"
+            "temperature" -> (isInteger() || format == "float") &&
+                (unit == null || unit == "celsius" || unit == "fahrenheit")
+            "battery-level" -> format == "uint8" && unit == "percentage"
+            "left-time", "working-time", "exercise-time" -> isInteger() &&
+                (unit == "minutes" || unit == "seconds" || unit == "hours")
+            "current-step-count", "jump-count", "tds-out" -> isInteger() && unit == null
+            else -> false
         }
-        val urn = "urn:miot-spec-v2:service:$expected"
-        return type == urn || type.startsWith("$urn:")
+    }
+
+    // source 属性的服务类型需要吻合，避免把同名的厂商字段显示成标准读数。
+    internal override val isAvailable: Boolean
+        get() {
+            val property = this.field.boundProperty ?: return false
+            return getService(serviceName)?.matchesSource(property) == true
+        }
+
+    private fun SpecService.matchesSource(property: SpecProperty): Boolean {
+        val source = property.source ?: return true
+        val serviceId = SOURCE_SERVICES[name] ?: return false
+        val urn = "urn:miot-spec-v2:service:$name:$serviceId"
+        if (type != urn && !type.startsWith("$urn:")) return false
+        val supported = when (name) {
+            "battery", "door", "electronic-valve", "sleep-monitor" -> source == 1 || source == 4
+            "jump-rope" -> source == 3 || source == 4
+            "pump", "charging-pile", "foot-bath", "treadmill", "safety-seat",
+            "electric-blanket", "bed", "pet-drinking-fountain" -> source == 4
+            "rain-sensor" -> source == 1
+            else -> source == 1 && property.gattAccess.isNullOrEmpty()
+        }
+        if (!supported) return false
+        return when (name) {
+            "tds-sensor" -> deviceType == "water-purifier"
+            "fridge-chamber" -> deviceType == "fridge"
+            "rain-sensor" -> deviceType == "weather-sensor"
+            "door" -> deviceType == "door" || deviceType == "lock" || deviceType == "safe-box"
+            "battery" -> true
+            else -> name == deviceType
+        }
     }
 
     private val peers by lazy {
         miotSpecAtt.services.filter { service ->
             service.name == serviceName && service.type.startsWith("urn:miot-spec-v2:service:") &&
                 service.properties.orEmpty().any {
-                    it.name == propertyName && accepts(it) && (it.source == null || service.matchesSource())
+                    it.name == propertyName && accepts(it) && service.matchesSource(it)
                 }
         }
     }
@@ -219,7 +245,31 @@ class ApplianceReading : MiwuWidget<String>() {
     }
 
     private companion object {
+        val ENUMERATION_PROPERTIES = setOf("status", "door-state", "charging-state", "rain-status", "ride-status", "sleep-state", "mode")
+        val SOURCE_SERVICES = mapOf(
+            "fridge-chamber" to "0000781A", "air-fryer" to "00007897", "card-switch" to "000078A4",
+            "cooker" to "00007815", "kettle" to "00007813", "water-purifier" to "00007821",
+            "water-heater" to "0000783E",
+            "tds-sensor" to "0000780D", "sleep-monitor" to "00007885", "bed" to "0000785C",
+            "electric-blanket" to "00007844", "pet-drinking-fountain" to "00007850",
+            "battery" to "00007805", "door" to "00007856", "rain-sensor" to "000078F5",
+            "pressure-sensor" to "000078F4", "electronic-valve" to "0000789E", "pump" to "00007929",
+            "charging-pile" to "00007932", "foot-bath" to "00007858", "phone-holder" to "000078E4",
+            "jump-rope" to "000078B1", "treadmill" to "00007851", "safety-seat" to "000078FA",
+        )
         val STANDARD_PROPERTY_TYPES = mapOf(
+            "sleep-state" to "urn:miot-spec-v2:property:sleep-state:000000C9",
+            "mode" to "urn:miot-spec-v2:property:mode:00000008",
+            "tds-out" to "urn:miot-spec-v2:property:tds-out:0000002D",
+            "left-time" to "urn:miot-spec-v2:property:left-time:0000003C",
+            "exercise-time" to "urn:miot-spec-v2:property:exercise-time:00000121",
+            "working-time" to "urn:miot-spec-v2:property:working-time:00000079",
+            "current-step-count" to "urn:miot-spec-v2:property:current-step-count:0000007B",
+            "jump-count" to "urn:miot-spec-v2:property:jump-count:00000122",
+            "valve-switch" to "urn:miot-spec-v2:property:valve-switch:000000FE",
+            "door-state" to "urn:miot-spec-v2:property:door-state:0000006B",
+            "rain-status" to "urn:miot-spec-v2:property:rain-status:0000034F",
+            "pressure-present-state" to "urn:miot-spec-v2:property:pressure-present-state:0000033D",
             "battery-level" to "urn:miot-spec-v2:property:battery-level:00000014",
             "charging-state" to "urn:miot-spec-v2:property:charging-state:00000015",
             "temperature" to "urn:miot-spec-v2:property:temperature:00000020",

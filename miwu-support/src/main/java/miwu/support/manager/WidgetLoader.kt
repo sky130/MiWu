@@ -67,7 +67,11 @@ class WidgetLoader(
         val actions = mutableSetOf<Pair<Int, Int>>()
         for (service in specAtt.services) {
             if (!acceptsService(service)) continue
+            // 空调和地暖可能共用温控器。缺少空调主服务时只取温度，不转发控制。
+            val thermostat = deviceType == "air-conditioner" && service.name == "thermostat"
+            if (thermostat && specAtt.services.any { it.name == deviceType }) continue
             for (property in service.properties.orEmpty()) {
+                if (thermostat && property.name != "temperature") continue
                 if (allowedServices != null && !property.type.startsWith(PROPERTY_PREFIX)) continue
                 val type = PropertyRegistry.registry[service.name to property.name] ?: continue
                 if (type.java !in supportWidget || !properties.add(service.iid to property.iid)) continue
@@ -75,6 +79,7 @@ class WidgetLoader(
                     if (widget.isAvailable) add(createHolder(widget, service, specAtt))
                 }
             }
+            if (thermostat) continue
             for (action in service.actions.orEmpty()) {
                 if (allowedServices != null && !action.type.startsWith(ACTION_PREFIX)) continue
                 val type = ActionRegistry.registry[service.name to action.name] ?: continue

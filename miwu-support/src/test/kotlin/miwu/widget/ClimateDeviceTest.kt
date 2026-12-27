@@ -310,6 +310,21 @@ class ClimateDeviceTest {
         description = type, iid = iid, type = "urn:miot-spec-v2:service:$type", properties = properties.toList(),
     )
 
+    @Test
+    fun thermostatCannotControlFloorHeatingOnAnAirConditionerPage() {
+        val device = "urn:miot-spec-v2:device:air-conditioner:0000A004:simon-sddn:1"
+        val thermostat = service(
+            2, "thermostat:0000784A", power(), targetTemperature(2, 16, 30, 1),
+            property(3, "temperature:00000020", "float", listOf(0, 50, 0.1), "celsius"),
+            fan(4, 0, "Auto", "Low", "High"),
+        )
+        val reading = load(device, thermostat).single() as ApplianceReading
+        assertFalse(reading.allowWrite)
+        assertEquals(setOf(2 to 3), reading.propertyKeys())
+        val ac = service(3, "air-conditioner:0000780F", power())
+        assertTrue(load(device, thermostat, ac).single() is SwitchButton)
+    }
+
     private fun power(iid: Int = 1) = property(iid, "on:00000006", "bool")
 
     private fun targetTemperature(iid: Int, min: Int, max: Int, step: Number) =

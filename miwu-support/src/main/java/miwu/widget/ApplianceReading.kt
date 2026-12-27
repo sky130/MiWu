@@ -166,6 +166,20 @@ import miwu.support.MiwuWidget
 @Bind<Property>("projector", "on")
 @Bind<Property>("projector", "status")
 @Bind<Property>("audio-video-amplifier", "mode")
+@Bind<Property>("thermostat", "temperature")
+@Bind<Property>("gateway", "fault")
+@Bind<Property>("toilet", "fault")
+@Bind<Property>("water-purifier", "fault")
+@Bind<Property>("foot-bath", "on")
+@Bind<Property>("foot-bath", "mode")
+@Bind<Property>("dryer", "mode")
+@Bind<Property>("ptc-bath-heater", "heat-level")
+@Bind<Property>("router", "status")
+@Bind<Property>("water-dispenser", "mode")
+@Bind<Property>("pillow", "mode")
+@Bind<Property>("video-doorbell", "on")
+@Bind<Property>("treadmill", "on")
+@Bind<Property>("insecticide", "insecticide-self-delivery")
 class ApplianceReading : MiwuWidget<String>() {
     override val allowWrite get() = false
     override val isMultiAttribute = true
@@ -222,6 +236,9 @@ class ApplianceReading : MiwuWidget<String>() {
         get() {
             val property = this.field.boundProperty ?: return false
             val service = getService(serviceName) ?: return false
+            if (serviceName == "thermostat") {
+                if (property.unit != "celsius" || !property.valueList.isNullOrEmpty()) return false
+            }
             if (serviceName == "battery" && propertyName == "status" && deviceType != "scale") return false
             if (propertyName == "target-temperature") {
                 if (deviceType != "fridge" || service.type.split(':').getOrNull(4) != "0000781A") return false
@@ -244,14 +261,14 @@ class ApplianceReading : MiwuWidget<String>() {
             "electric-blanket", "bed", "pet-drinking-fountain" -> source == 4
             "rain-sensor", "switch-sensor" -> source == 1
             "massager" -> source == 1 || source == 3 || source == 4
-            "diffuser" -> source == 4
+            "diffuser", "dryer" -> source == 4
             else -> source == 1 && property.gattAccess.isNullOrEmpty()
         }
         if (!supported) return false
         return when (name) {
             "tds-sensor" -> deviceType == "water-purifier"
             "fridge-chamber" -> deviceType == "fridge"
-            "rain-sensor" -> deviceType == "weather-sensor"
+            "rain-sensor" -> deviceType == "weather-sensor" || deviceType == "submersion-sensor"
             "door" -> deviceType == "door" || deviceType == "lock" || deviceType == "safe-box"
             "single-use-battery", "switch-sensor" -> deviceType == "remote-control"
             "battery" -> true
@@ -295,7 +312,7 @@ class ApplianceReading : MiwuWidget<String>() {
     private fun booleanText(name: String, state: Boolean) = when (name) {
         "seating-state" -> if (state) "已落座" else "未落座"
         "guard-mode" -> if (state) "已布防" else "已撤防"
-        "water-pump", "motion-detection", "on", "valve-switch" -> if (state) "已开启" else "已关闭"
+        "insecticide-self-delivery", "water-pump", "motion-detection", "on", "valve-switch" -> if (state) "已开启" else "已关闭"
         "card-insertion-state" -> if (state) "已插卡" else "未插卡"
         "pressure-present-state" -> if (state) "有压力" else "无压力"
         "water-shortage-status" -> if (state) "缺水" else "不缺水"
@@ -303,12 +320,23 @@ class ApplianceReading : MiwuWidget<String>() {
     }
 
     private companion object {
-        val ENUMERATION_PROPERTIES = setOf("status", "door-state", "charging-state", "rain-status", "ride-status", "sleep-state", "mode",
-            "access-mode", "fault", "night-shot")
+        val ENUMERATION_PROPERTIES = setOf(
+            "status", "door-state", "charging-state", "rain-status", "ride-status", "sleep-state", "mode",
+            "access-mode", "fault", "night-shot", "heat-level",
+        )
         val additionalProperties = mapOf(
+            "insecticide" to setOf("insecticide-self-delivery"),
+            "treadmill" to setOf("on"),
+            "pillow" to setOf("mode"),
+            "water-dispenser" to setOf("mode"),
+            "router" to setOf("status"),
+            "dryer" to setOf("mode"),
+            "foot-bath" to setOf("on", "mode"),
+            "water-purifier" to setOf("fault"),
+            "thermostat" to setOf("temperature"),
             "towel-rack" to setOf("on", "mode"),
-            "toilet" to setOf("on", "status", "seating-state"),
-            "gateway" to setOf("guard-mode", "access-mode"),
+            "toilet" to setOf("fault", "on", "status", "seating-state"),
+            "gateway" to setOf("fault", "guard-mode", "access-mode"),
             "pet-feeder" to setOf("status", "on", "fault"),
             "pet-drinking-fountain" to setOf("on"),
             "fish-tank" to setOf("on", "water-pump"),
@@ -322,16 +350,22 @@ class ApplianceReading : MiwuWidget<String>() {
             "single-use-battery" to setOf("battery-level"),
             "battery" to setOf("ble-battery-level", "status"),
             "switch-sensor" to setOf("mode"),
-            "ptc-bath-heater" to setOf("mode", "temperature"),
+            "ptc-bath-heater" to setOf("heat-level", "mode", "temperature"),
             "diffuser" to setOf("mode", "status"),
             "motor-controller" to setOf("fault"),
             "camera-control" to setOf("night-shot"),
             "motion-detection" to setOf("motion-detection"),
-            "video-doorbell" to setOf("night-shot"),
+            "video-doorbell" to setOf("on", "night-shot"),
             "projector" to setOf("on", "status"),
             "audio-video-amplifier" to setOf("mode"),
         )
         val SOURCE_SERVICES = mapOf(
+            "insecticide" to "00007934",
+            "pillow" to "0000788D",
+            "water-dispenser" to "00007891",
+            "router" to "00007864",
+            "dryer" to "00007895",
+            "thermostat" to "0000784A",
             "towel-rack" to "0000785D",
             "toilet" to "00007877",
             "gateway" to "00007875",
@@ -364,6 +398,8 @@ class ApplianceReading : MiwuWidget<String>() {
             "jump-rope" to "000078B1", "treadmill" to "00007851", "safety-seat" to "000078FA",
         )
         val STANDARD_PROPERTY_TYPES = mapOf(
+            "insecticide-self-delivery" to "urn:miot-spec-v2:property:insecticide-self-delivery:00000516",
+            "heat-level" to "urn:miot-spec-v2:property:heat-level:00000047",
             "seating-state" to "urn:miot-spec-v2:property:seating-state:000000B8",
             "water-pump" to "urn:miot-spec-v2:property:water-pump:000000F2",
             "guard-mode" to "urn:miot-spec-v2:property:guard-mode:000000B6",

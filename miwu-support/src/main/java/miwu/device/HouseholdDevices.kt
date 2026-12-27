@@ -4,6 +4,7 @@ import miwu.annotation.Device
 import miwu.annotation.DeviceServices
 import miwu.annotation.Widgets
 import miwu.support.MiwuDevice
+import miwu.widget.ApplianceReading
 import miwu.widget.HouseholdReading
 import miwu.widget.VisionReading
 
@@ -15,7 +16,7 @@ class HouseholdMainService : MiwuDevice()
 
 @Device("insect-killer")
 @DeviceServices("insecticide")
-@Widgets(HouseholdReading::class)
+@Widgets(HouseholdReading::class, ApplianceReading::class)
 class InsectKiller : MiwuDevice()
 
 @Device("roller-shutter")

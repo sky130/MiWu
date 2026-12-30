@@ -40,12 +40,16 @@
                 android:paddingBottom="50dp">
 
                 <ImageView
+                    android:id="@+id/appIcon"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
                     android:adjustViewBounds="true"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:importantForAccessibility="no"
                     android:maxHeight="62dp"
+                    android:onClick="@{()->activity.onAppIconClick()}"
                     android:src="@drawable/ic_miwu_round" />
 
                 <TextView

@@ -70,7 +70,7 @@ class MiotClientSessionImpl(
             authenticatedRequest { miotService.setDeviceAtt(body) }
 
         override suspend fun requestAction(body: ActionBody) =
-            authenticatedRequest { miotService.doAction(body) }
+            authenticatedRequest { miotService.doAction(body).toMiotResponse() }
     }
 
     override fun close() {

@@ -3,6 +3,11 @@ package miwu.miot.model.spec
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonTransformingSerializer
+import kotlinx.serialization.builtins.ListSerializer
 import miwu.miot.model.JsonAnySerializer
 import miwu.support.urn.Urn
 import kotlin.collections.iterator
@@ -13,6 +18,14 @@ import kotlin.math.round
 typealias SpecService = SpecAtt.Service
 typealias SpecAction = SpecAtt.Action
 typealias SpecProperty = SpecAtt.Property
+
+/** Some public specs encode an action without output as JSON null. */
+private object ActionOutputSerializer : JsonTransformingSerializer<List<Any>>(
+    ListSerializer(JsonAnySerializer),
+) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element is JsonNull) JsonArray(emptyList()) else element
+}
 
 @Serializable
 data class SpecAtt(
@@ -45,7 +58,7 @@ data class SpecAtt(
     data class Property(
         @SerialName("access") val access: List<String>,
         @SerialName("description") val description: String,
-        @SerialName("format") val format: String,
+        @SerialName("format") val format: String = "",
         @SerialName("gatt-access") val gattAccess: List<@Serializable(with = JsonAnySerializer::class) Any>? = null,
         @SerialName("iid") val iid: Int,
         @SerialName("source") val source: Int? = null,
@@ -208,7 +221,9 @@ data class SpecAtt(
         @SerialName("description") val description: String,
         @SerialName("iid") val iid: Int,
         @SerialName("in") val `in`: List<@Serializable(with = JsonAnySerializer::class) Any>,
-        @SerialName("out") val `out`: List<@Serializable(with = JsonAnySerializer::class) Any>,
+        @SerialName("out")
+        @Serializable(with = ActionOutputSerializer::class)
+        val `out`: List<Any> = emptyList(),
         @SerialName("type") val type: String
     ) {
         @Transient
@@ -237,54 +252,35 @@ data class SpecAtt(
     }
 
     fun convertLanguage(language: Map<String, String>): SpecAtt {
-        for ((id, desc) in language) {
-            val splitId = id.split(":")
-            when (splitId.size / 2) {
-                LANG_SERVICE -> {
-                    val siid = splitId[1].toInt()
-                    services.firstOrNull { it.iid == siid }
-                        ?.descriptionTranslation = desc
-                }
+        // 云端语言包可能混入其他版本的属性和枚举，逐项匹配以保留本版本的有效译文。
+        for ((key, value) in language) {
+            val text = value.trim()
+            if (text.isEmpty() || text.equals("null", ignoreCase = true)) continue
 
-                LANG_PROPERTY_OR_ACTION -> {
-                    val siid = splitId[1].toInt()
-                    val piid = splitId[3].toInt()
-                    val type = splitId[2]
-                    services.firstOrNull { it.iid == siid }?.let { service ->
-                        when (type) {
-                            "property" -> {
-                                service.properties
-                                    ?.firstOrNull { it.iid == piid }
-                                    ?.descriptionTranslation = desc
-                            }
+            val parts = key.split(':')
+            if (parts[0] != "service") continue
+            val siid = parts.getOrNull(1)?.toIntOrNull() ?: continue
+            val service = services.firstOrNull { it.iid == siid } ?: continue
+            if (parts.size == 2) {
+                service.descriptionTranslation = text
+                continue
+            }
 
-                            "action" -> {
-                                service.actions
-                                    ?.firstOrNull { it.iid == piid }
-                                    ?.descriptionTranslation = desc
-                            }
-                        }
-                    }
-                }
+            val iid = parts.getOrNull(3)?.toIntOrNull() ?: continue
+            when {
+                parts.size == 4 && parts[2] == "action" ->
+                    service.actions?.firstOrNull { it.iid == iid }?.descriptionTranslation = text
 
-                LANG_VALUE_LIST -> {
-                    val siid = splitId[1].toInt()
-                    val piid = splitId[3].toInt()
-                    val index = splitId[5].toInt()
-                    services.firstOrNull { it.iid == siid }
-                        ?.properties?.firstOrNull { it.iid == piid }
-                        ?.valueList?.get(index)
-                        ?.descriptionTranslation = desc
+                parts.size == 4 && parts[2] == "property" ->
+                    service.properties?.firstOrNull { it.iid == iid }?.descriptionTranslation = text
+
+                parts.size == 6 && parts[2] == "property" && parts[4] == "valuelist" -> {
+                    val index = parts[5].toIntOrNull() ?: continue
+                    service.properties?.firstOrNull { it.iid == iid }
+                        ?.valueList?.getOrNull(index)?.descriptionTranslation = text
                 }
             }
         }
         return this
     }
-
-    companion object {
-        private const val LANG_SERVICE = 1
-        private const val LANG_PROPERTY_OR_ACTION = 2
-        private const val LANG_VALUE_LIST = 3
-    }
-
 }

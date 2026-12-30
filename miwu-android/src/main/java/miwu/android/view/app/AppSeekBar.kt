@@ -6,6 +6,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.ViewConfiguration
+import kotlin.math.abs
 
 @SuppressLint("UseCompatLoadingForDrawables")
 class AppSeekBar(
@@ -27,9 +29,34 @@ class AppSeekBar(
     }
 
 
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var horizontalGesture = false
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (isEnabled && event.actionMasked == MotionEvent.ACTION_DOWN) {
-            parent?.requestDisallowInterceptTouchEvent(true)
+        if (isEnabled) when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                horizontalGesture = false
+                // 让 ScrollView 先判断手势方向，不能在按下时永久抢占事件。
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val dx = abs(event.x - downX)
+                val dy = abs(event.y - downY)
+                if (!horizontalGesture && maxOf(dx, dy) > touchSlop) {
+                    horizontalGesture = dx > dy
+                    parent?.requestDisallowInterceptTouchEvent(horizontalGesture)
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                horizontalGesture = false
+            }
         }
         return super.dispatchTouchEvent(event)
     }

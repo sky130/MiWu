@@ -1,6 +1,7 @@
 package miwu.android.wrapper.common
 
 import android.content.Context
+import androidx.core.view.isVisible
 import miwu.android.databinding.MiotWidgetTextBinding
 import miwu.android.wrapper.base.ViewMiwuWrapper
 import miwu.annotation.Wrapper
@@ -20,6 +21,7 @@ class ValueTextWrapper(context: Context, widget: MiwuWidget<Int>) :
 
     override fun initWrapper() {
         binding.unit.text = valueUnit
+        binding.unit.isVisible = valueUnit.isNotBlank()
         binding.desc.text = descriptionTranslation
     }
 }

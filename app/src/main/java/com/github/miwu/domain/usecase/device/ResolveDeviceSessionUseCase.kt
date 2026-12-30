@@ -3,7 +3,9 @@ package com.github.miwu.domain.usecase.device
 import com.github.miwu.domain.repository.AccountRepository
 import com.github.miwu.domain.repository.FavoriteDeviceRepository
 import com.github.miwu.domain.repository.HomeRepository
+import com.github.miwu.domain.repository.SettingsRepository
 import miwu.miot.model.MiotUser
+import miwu.support.mock.MOCK_PREFIX
 import miwu.miot.model.miot.MiotDevice
 import org.koin.core.annotation.Factory
 
@@ -12,6 +14,7 @@ class ResolveDeviceSessionUseCase(
     private val accountRepository: AccountRepository,
     private val homeRepository: HomeRepository,
     private val favoriteDeviceRepository: FavoriteDeviceRepository,
+    private val settingsRepository: SettingsRepository,
 ) {
     operator fun invoke(did: String?): DeviceSession? {
         val safeDid = did?.takeIf { DID_PATTERN.matches(it) } ?: return null
@@ -25,6 +28,7 @@ class ResolveDeviceSessionUseCase(
             ?.firstOrNull { it.did == safeDid }
         val favoriteDevice = favoriteDeviceRepository.find(safeDid, uid)
         val device = currentDevice ?: favoriteDevice ?: return null
+        if (device.specType?.startsWith(MOCK_PREFIX) == true && !settingsRepository.mockModeEnabled) return null
         if (accountRepository.loginState.value.sessionId != sessionId || device.specType == null) return null
         return DeviceSession(device, user, sessionId)
     }

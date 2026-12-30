@@ -7,8 +7,10 @@ import miwu.mock.CurtainMockClient
 import miwu.widget.*
 
 @Device("curtain")
+@DeviceServices
 @Widgets(
     StatusText::class,
+    MotorReading::class,
     CurtainLayout::class
 )
 @Mock(CurtainMockClient::class)

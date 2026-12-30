@@ -1,8 +1,14 @@
 package miwu.support.mock
 
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import miwu.annotation.basic.MockClient
 import miwu.miot.att.get.GetAtt
 import miwu.miot.att.set.SetAtt
@@ -21,302 +27,292 @@ import miwu.support.mock.base.BaseMockMiotDeviceClient
 
 /**
  * 模拟设备属性值的存储，使用 `(siid, piid)` 作为属性索引。
+ *
+ * 实现使用并发 Map，设备状态机可以在属性写入任务、动作请求和轮询读取之间安全回读。
  */
 typealias MockStore = MutableMap<Pair<Int, Int>, Any>
 
-/**
- * 模拟动作钩子的注册表，使用 `(siid, aiid)` 作为动作索引。
- */
 typealias MockAction = MutableMap<Pair<Int, Int>, MockActionHook>
 
-/**
- * 模拟动作执行时调用的钩子。
- *
- * @param action 要执行的动作规格
- * @param store 当前设备的模拟属性存储，可用于读取或更新属性值
- * @param input 动作输入参数
- * @return 动作执行结果
- */
-typealias MockActionHook = (action: SpecAction, store: MockStore, input: Array<out Any>) -> Any
+typealias MockActionHook = suspend (action: SpecAction, store: MockStore, input: Array<out Any>) -> Any?
 
-/**
- * 模拟属性钩子的注册表，使用 `(siid, piid)` 作为属性索引。
- */
 typealias MockProperty = MutableMap<Pair<Int, Int>, MockPropertyHook>
 
-/**
- * 模拟属性写入时调用的挂起钩子。
- *
- * @param property 被写入的属性规格
- * @param store 当前设备的模拟属性存储，可用于延迟或条件更新属性值
- * @param origin 请求写入的原始值
- */
 typealias MockPropertyHook = suspend (property: SpecProperty, store: MockStore, origin: Any) -> Unit
 
-/**
- * 创建模拟设备客户端的构建函数。
- *
- * @param deviceType 设备类型标识
- * @param mockScope 用于执行模拟协程的作用域
- * @param specAtt 设备规格信息
- * @param device 要模拟的设备实例
- * @return 创建完成的模拟设备客户端
- */
 typealias MockMiotDeviceClientBuilder = (deviceType: String, mockScope: CoroutineScope, specAtt: SpecAtt, device: MiotDevice) -> BaseMockMiotDeviceClient
 
+data class MockFailure(
+    val siid: Int,
+    val piid: Int,
+    val cause: Throwable,
+)
+
 /**
- * 用于在测试中模拟 [miwu.miot.client.MiotDeviceClient] 行为的抽象基类。
+ * 一个设备规格服务的 Mock 操作入口。
  *
- * 它基于 [specAtt] 自动初始化一个存放设备属性值的内部存储 [mockStore]，
- * 并通过 [registerProperty] 与 [registerAction] 提供可插拔的钩子机制，
- * 以便测试者控制设备的属性读写与动作执行行为，无需依赖真实设备。
+ * 每个实例对应一个真实的 service IID。这样可以区分三路开关等同名服务，
+ * 状态机也可以把动作和属性写回到同一个服务实例。
+ */
+class MockService internal constructor(
+    private val client: MockMiotDeviceClient,
+    val spec: SpecAtt.Service,
+) {
+    val iid get() = spec.iid
+    val name get() = spec.name
+
+    fun property(name: String): SpecProperty? = spec.properties.orEmpty().firstOrNull { it.name == name }
+
+    fun action(name: String): SpecAction? = spec.actions.orEmpty().firstOrNull { it.name == name }
+
+    fun propertyKey(name: String): GetAtt? = property(name)?.let { spec.iid to it.iid }
+
+    fun update(name: String, value: Any?) {
+        propertyKey(name)?.let { client.update(it, value) }
+    }
+
+    fun registerProperty(name: String, hook: MockPropertyHook) {
+        client.registerProperty(spec.iid, name, hook)
+    }
+
+    fun registerAction(name: String, hook: MockActionHook) {
+        client.registerAction(spec.iid, name, hook)
+    }
+}
+
+/**
+ * 用于在测试中模拟 [miwu.miot.client.MiotDeviceClient] 的设备客户端。
  *
- * 内部行为简述:
- * - 属性读取 ([onGet]): 直接返回 [mockStore] 中对应 `siid/piid` 的当前值
- * - 属性写入 ([onSet]):
- *   如果未注册对应的 [MockPropertyHook]，则同步更新 [mockStore]
- *   否则取消该属性上一个未完成的 Job，并在 [mockScope] 中启动新的协程执行钩子
- *   钩子可以自由读写 [mockStore] 以实现延迟写入、条件写入等异步行为
- * - 动作执行 ([onAction]): 调用对应 `siid/aiid` 注册的 [MockActionHook] 并返回其结果；
- *   若未注册则返回成功但数据为空的 [Result]
- *
- * 基类设计思路：
- * 部分设备属性在受控后并非立即稳定，而是存在异步过渡状态。
- * 以窗帘电机（如 [miwu.device.Curtain]）为例：
- * - 开窗时，电机先进入“开窗中”，待到位后自动转为“停止”；
- * - 关窗时，电机先进入“关窗中”，待到位后自动转为“停止”。
- * 为模拟此类延迟自更新行为，`MockPropertyHook` 在协程中执行，
- * 允许测试在钩子内通过 `mockScope` 延迟写入 `mockStore`。
- *
- * @param mockScope 用于执行模拟协程的 [CoroutineScope]，例如在 [MockPropertyHook] 中延迟更新属性
- * @param specAtt 设备的规格信息，用于初始化默认属性值及注册钩子时的名称查找
- * @param device 模拟的设备实例
+ * 所有写入和动作只更新内部状态。默认属性写入会立即回读，注册了行为的属性
+ * 会由独立任务驱动状态过渡。状态机任务被同一属性的新写入取消，旧任务完成时
+ * 不能清理或覆盖新任务。
  */
 abstract class MockMiotDeviceClient(
     val mockScope: CoroutineScope,
     val specAtt: SpecAtt,
     device: MiotDevice,
 ) : BaseMockMiotDeviceClient(device), MockClient {
-    private val mockStore: MockStore =
-        specAtt.services.flatMap { service ->
-            service.properties
-                .orEmpty()
-                .map { (service.iid to it.iid) to it.getDefaultValue() }
-        }.toMap().toMutableMap()
-    private val mockAction: MockAction = mutableMapOf()
-    private val mockProperty: MockProperty = mutableMapOf()
-    private val mockJob: MutableMap<Pair<Int, Int>, Job> = mutableMapOf()
+    private val stateLock = Any()
+    private val properties = specAtt.services.flatMap { service ->
+        service.properties.orEmpty().map { property -> (service.iid to property.iid) to property }
+    }.toMap()
+    private val actions = specAtt.services.flatMap { service ->
+        service.actions.orEmpty().map { action -> (service.iid to action.iid) to action }
+    }.toMap()
+    private val mockStore: MockStore = ConcurrentHashMap<Pair<Int, Int>, Any>().apply {
+        properties.forEach { (key, property) -> put(key, property.getDefaultValue()) }
+    }
+    private val mockAction: MockAction = ConcurrentHashMap()
+    private val mockProperty: MockProperty = ConcurrentHashMap()
+    private val mockJob = mutableMapOf<Pair<Int, Int>, Job>()
+    private val mutableFailures = MutableSharedFlow<MockFailure>(extraBufferCapacity = 16)
+    val failures: SharedFlow<MockFailure> = mutableFailures.asSharedFlow()
 
-    /**
-     * 初始化模拟客户端。
-     *
-     * 子类应在此完成注册属性钩子、动作钩子或其他测试资源的初始化。
-     */
+    /** 子类在这里注册属性钩子、动作钩子并写入初始状态。 */
     abstract fun onInit()
 
-    /**
-     * 为指定属性注册模拟写入钩子。
-     *
-     * 属性写入请求会优先交给该钩子处理；同一属性重复注册时会覆盖原有钩子。
-     * 如果服务或属性不存在，则忽略本次注册。
-     *
-     * @param serviceName 服务名称
-     * @param propertyName 属性名称
-     * @param propertyHook 属性写入时执行的钩子
-     */
+    /** 返回规格中指定名称的所有服务实例，支持同名多路服务。 */
     @MockFun
-    fun registerProperty(
-        serviceName: String,
-        propertyName: String,
-        propertyHook: MockPropertyHook
-    ) {
-        val siid: Int
-        val piid: Int
-        specAtt.services
-            .firstOrNull { it.name == serviceName }
-            ?.also { siid = it.iid }
+    fun services(serviceName: String): List<MockService> = specAtt.services
+        .filter { it.name == serviceName }
+        .map { MockService(this, it) }
+
+    /** 按 service IID 返回 Mock 服务。 */
+    @MockFun
+    fun service(serviceIid: Int): MockService? = specAtt.services
+        .firstOrNull { it.iid == serviceIid }
+        ?.let { MockService(this, it) }
+
+    /** 为同名服务的所有实例注册属性行为。 */
+    @MockFun
+    fun registerProperty(serviceName: String, propertyName: String, propertyHook: MockPropertyHook) {
+        services(serviceName).forEach { it.registerProperty(propertyName, propertyHook) }
+    }
+
+    /** 为指定服务实例注册属性行为。 */
+    @MockFun
+    fun registerProperty(serviceIid: Int, propertyName: String, propertyHook: MockPropertyHook) {
+        val property = specAtt.services
+            .firstOrNull { it.iid == serviceIid }
             ?.properties
-            ?.firstOrNull { it.name == propertyName }
-            ?.also { piid = it.iid }
+            .orEmpty()
+            .firstOrNull { it.name == propertyName }
             ?: return
-        mockProperty[siid to piid] = propertyHook
+        mockProperty[serviceIid to property.iid] = propertyHook
     }
 
-    /**
-     * 为指定动作注册模拟执行钩子。
-     *
-     * 同一动作重复注册时会覆盖原有钩子；如果服务或动作不存在，则忽略本次注册。
-     *
-     * @param serviceName 服务名称
-     * @param actionName 动作名称
-     * @param actionHook 动作执行时调用的钩子
-     */
+    /** 为同名服务的所有实例注册动作行为。 */
     @MockFun
-    fun registerAction(
-        serviceName: String,
-        actionName: String,
-        actionHook: MockActionHook
-    ) {
-        val siid: Int
-        val aiid: Int
-        specAtt.services
-            .firstOrNull { it.name == serviceName }
-            ?.also { siid = it.iid }
+    fun registerAction(serviceName: String, actionName: String, actionHook: MockActionHook) {
+        services(serviceName).forEach { it.registerAction(actionName, actionHook) }
+    }
+
+    /** 为指定服务实例注册动作行为。 */
+    @MockFun
+    fun registerAction(serviceIid: Int, actionName: String, actionHook: MockActionHook) {
+        val action = specAtt.services
+            .firstOrNull { it.iid == serviceIid }
             ?.actions
-            ?.firstOrNull { it.name == actionName }
-            ?.also { aiid = it.iid }
+            .orEmpty()
+            .firstOrNull { it.name == actionName }
             ?: return
-        mockAction[siid to aiid] = actionHook
+        mockAction[serviceIid to action.iid] = actionHook
     }
 
-    /**
-     * 根据服务名称和属性名称查找属性规格。
-     *
-     * @param serviceName 服务名称
-     * @param propertyName 属性名称
-     * @return 找到的属性规格；服务或属性不存在时返回 `null`
-     */
     @MockFun
-    fun getProperty(serviceName: String, propertyName: String): SpecProperty? {
-        return specAtt.services
-            .firstOrNull { it.name == serviceName }
-            ?.properties
-            ?.firstOrNull { it.name == propertyName }
-    }
+    fun getProperty(serviceName: String, propertyName: String): SpecProperty? = specAtt.services
+        .firstOrNull { it.name == serviceName }
+        ?.properties
+        ?.firstOrNull { it.name == propertyName }
 
-    /**
-     * 根据服务名称和动作名称查找动作规格。
-     *
-     * @param serviceName 服务名称
-     * @param actionName 动作名称
-     * @return 找到的动作规格；服务或动作不存在时返回 `null`
-     */
     @MockFun
-    fun getAction(serviceName: String, actionName: String): SpecAction? {
-        return specAtt.services
-            .firstOrNull { it.name == serviceName }
-            ?.actions
-            ?.firstOrNull { it.name == actionName }
-    }
+    fun getAction(serviceName: String, actionName: String): SpecAction? = specAtt.services
+        .firstOrNull { it.name == serviceName }
+        ?.actions
+        ?.firstOrNull { it.name == actionName }
 
-    /**
-     * 更新模拟存储中的属性值。
-     *
-     * 传入 `null` 时不执行任何更新。
-     *
-     * @param att 属性索引，包含服务实例 ID（siid）和属性实例 ID（piid）
-     * @param value 要写入的属性值
-     */
+    @MockFun
+    fun getProperty(serviceIid: Int, propertyName: String): SpecProperty? = specAtt.services
+        .firstOrNull { it.iid == serviceIid }
+        ?.properties
+        ?.firstOrNull { it.name == propertyName }
+
+    @MockFun
+    fun getAction(serviceIid: Int, actionName: String): SpecAction? = specAtt.services
+        .firstOrNull { it.iid == serviceIid }
+        ?.actions
+        ?.firstOrNull { it.name == actionName }
+
+    /** 更新内部状态。传入 null 或未知属性时忽略，避免状态机写入无效键。 */
     @MockManager
     fun <T> update(att: GetAtt, value: T?) {
-        value ?: return
+        if (value == null || att !in properties) return
         mockStore[att] = value as Any
     }
 
-    /**
-     * 将服务名称与属性名称转换为属性索引。
-     *
-     * 当规格中找不到对应服务或属性时返回 `-1 to -1`。
-     *
-     * @param propertyName 属性名称
-     * @return 由服务实例 ID（siid）和属性实例 ID（piid）组成的属性索引
-     */
+    /** 按服务名称和属性名称查找属性索引。重复服务取第一个实例。 */
     @MockFun
-    infix fun String.with(propertyName: String): GetAtt {
-        val serviceName = this
-        val siid: Int
-        val piid: Int
-        specAtt.services
-            .firstOrNull { it.name == serviceName }
-            ?.also { siid = it.iid }
-            ?.properties
-            ?.firstOrNull { it.name == propertyName }
-            ?.also { piid = it.iid }
-            ?: return -1 to -1
-        return siid to piid
-    }
+    infix fun String.with(propertyName: String): GetAtt = services(this)
+        .firstOrNull()
+        ?.propertyKey(propertyName)
+        ?: (-1 to -1)
 
-    /**
-     * 处理属性读取请求，并从模拟存储返回当前值。
-     *
-     * @param att 要读取的属性索引列表
-     * @return 包含模拟属性值的 MIoT 响应；执行异常时返回失败的 [Result]
-     */
     override suspend fun onGet(att: Array<out GetAtt>): Result<MiotSuccess<PropertyList>> =
         runCatchingSuspend {
             MiotSuccess(
-                result = att.map { info ->
+                result = att.map { key ->
                     Property(
                         did = miotDevice.did,
                         iid = "",
-                        siid = info.first,
-                        piid = info.second,
-                        value = mockStore[info.first to info.second],
-                        code = 0,
+                        siid = key.first,
+                        piid = key.second,
+                        value = mockStore[key],
+                        code = if (key in properties) 0 else UNKNOWN_PROPERTY_CODE,
                         updateTime = null,
-                        exeTime = 0
+                        exeTime = 0,
                     )
-                }.let { ArrayList(it) }
+                }.let(::ArrayList),
             )
         }
 
-    /**
-     * 处理属性写入请求。
-     *
-     * 未注册钩子的属性会立即写入模拟存储；已注册钩子的属性会在 [mockScope] 中异步执行，
-     * 并取消该属性之前尚未完成的钩子任务。
-     *
-     * @param att 要写入的属性及其值
-     * @return 写入操作结果；执行异常时返回失败的 [Result]
-     */
-    override suspend fun onSet(att: Array<out SetAtt>): Result<Unit> =
-        runCatchingSuspend {
-            for (entry in att) {
-                val mockFun = mockProperty[entry.siid to entry.piid]
-                if (mockFun == null) {
-                    mockStore[entry.siid to entry.piid] = entry.value
-                    continue
-                }
-                val property = specAtt.services
-                    .firstOrNull { it.iid == entry.siid }
-                    ?.properties
-                    ?.firstOrNull { it.iid == entry.piid }
-                    ?: continue
-                val newJob = mockScope.launch {
-                    mockFun(property, mockStore, entry.value)
-                }.apply {
-                    invokeOnCompletion {
-                        mockJob.remove(entry.siid to entry.piid)
-                    }
-                }
-                mockJob[entry.siid to entry.piid]?.cancel()
-                mockJob[entry.siid to entry.piid] = newJob
-            }
+    override suspend fun onSet(att: Array<out SetAtt>): Result<Unit> = runCatchingSuspend {
+        val writes = att.map { entry ->
+            val key = entry.siid to entry.piid
+            val property = properties[key]
+                ?: throw IllegalArgumentException("未知 Mock 属性 $key")
+            require("write" in property.access) { "Mock 属性 $key 不可写入" }
+            key to (property to normalizeWrite(property, entry.value))
         }
 
-    /**
-     * 处理动作执行请求，并调用已注册的动作钩子。
-     *
-     * 未注册钩子或找不到对应动作规格时返回成功但结果为 `null` 的 [Result]。
-     *
-     * @param siid 服务实例 ID
-     * @param aiid 动作实例 ID
-     * @param input 动作输入参数
-     * @return 动作钩子的返回值；执行异常时返回失败的 [Result]
-     */
+        synchronized(stateLock) {
+            writes.forEach { (key, propertyAndValue) ->
+                mockJob.remove(key)?.cancel()
+                val property = propertyAndValue.first
+                val value = propertyAndValue.second
+                val hook = mockProperty[key]
+                if (hook == null) {
+                    mockStore[key] = value
+                    return@forEach
+                }
+                val job = mockScope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        hook(property, mockStore, value)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        mutableFailures.tryEmit(MockFailure(key.first, key.second, error))
+                    }
+                }
+                mockJob[key] = job
+                job.invokeOnCompletion {
+                    synchronized(stateLock) {
+                        if (mockJob[key] === job) mockJob.remove(key)
+                    }
+                }
+                job.start()
+            }
+        }
+    }
+
+    private fun normalizeWrite(property: SpecProperty, origin: Any): Any {
+        val rawNumber = origin.toNumberOrNull()
+        val range = property.parsedValueRange
+        if (range != null) {
+            require(rawNumber != null && rawNumber in range.min.toDouble()..range.max.toDouble()) {
+                "Mock 属性 ${property.name} 超出范围"
+            }
+        }
+        val normalized = property.normalizeValue(origin)
+        when (property.format) {
+            "bool" -> require(normalized is Boolean) { "Mock 属性 ${property.name} 类型错误" }
+            "uint8", "uint16", "uint32", "uint64", "int8", "int16", "int32", "int64" -> {
+                val number = normalized as? Number
+                require(number != null && number.toDouble().isFinite() &&
+                    (!property.format.startsWith("uint") || number.toDouble() >= 0.0)
+                ) { "Mock 属性 ${property.name} 类型错误" }
+            }
+
+            "float" -> require((normalized as? Number)?.toDouble()?.isFinite() == true) {
+                "Mock 属性 ${property.name} 类型错误"
+            }
+        }
+        property.valueList?.takeIf { it.isNotEmpty() }?.let { values ->
+            val number = normalized as? Number
+            require(number != null && values.any { it.value.toDouble() == number.toDouble() }) {
+                "Mock 属性 ${property.name} 不支持该枚举值"
+            }
+        }
+        return normalized
+    }
+
+    private fun Any.toNumberOrNull(): Double? = when (this) {
+        is Number -> toDouble()
+        is String -> toDoubleOrNull()
+        else -> null
+    }
+
     override suspend fun onAction(siid: Int, aiid: Int, vararg input: Any): Result<Any?> =
         runCatchingSuspend {
-            val action = specAtt.services
-                .firstOrNull { it.iid == siid }
-                ?.actions
-                ?.firstOrNull { it.iid == aiid }
-                ?: return@runCatchingSuspend null
-            mockAction[siid to aiid]?.invoke(action, mockStore, input)
+            val key = siid to aiid
+            val action = actions[key]
+                ?: throw IllegalArgumentException("未知 Mock 动作 $key")
+            mockAction[key]?.invoke(action, mockStore, input)
         }
+
+    override fun close() {
+        synchronized(stateLock) {
+            mockJob.values.toList().forEach(Job::cancel)
+            mockJob.clear()
+        }
+    }
 
     @DslMarker
     annotation class MockFun
 
     @DslMarker
     annotation class MockManager
+
+    private companion object {
+        const val UNKNOWN_PROPERTY_CODE = -1
+    }
 }

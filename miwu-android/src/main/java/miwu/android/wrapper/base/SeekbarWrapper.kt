@@ -19,9 +19,11 @@ abstract class SeekbarWrapper(context: Context, widget: MiwuWidget<Int>) :
     @SuppressLint("ClickableViewAccessibility")
     override fun initWrapper() {
         val range = controller.valueRangeOrNull
+        seekbar.contentDescription = descriptionTranslation
         seekbar.isEnabled = false
         if (range == null) return
         seekbar.setRange(range.first, range.second)
+        if (valueStep > 1) seekbar.keyProgressIncrement = valueStep
         seekbar.setOnTouchListener { _, event ->
             cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
             false
@@ -36,6 +38,7 @@ abstract class SeekbarWrapper(context: Context, widget: MiwuWidget<Int>) :
 
     override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
         if (!fromUser) return
+        if (valueStep > 1) seekBar.progress = controller.alignedProgress(seekBar.progress) ?: return
         if (tracking) changed = true else controller.setProgress(seekBar.progress)
     }
 

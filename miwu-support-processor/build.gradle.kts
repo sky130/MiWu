@@ -20,6 +20,9 @@ kotlin {
                 implementation(libs.google.ksp.symbol.processing.api)
             }
         }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
     }
 }
 

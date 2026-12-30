@@ -1,6 +1,7 @@
 package miwu.miot.client.transport
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -9,6 +10,7 @@ import kotlin.test.assertTrue
 import miwu.miot.exception.MiotAuthException
 import miwu.miot.exception.MiotClientException
 import miwu.miot.exception.MiotBusinessException
+import miwu.miot.exception.MiotParseException
 import miwu.miot.model.MiotResponse
 import miwu.miot.model.att.ActionList
 import miwu.miot.model.att.PropertyList
@@ -18,6 +20,103 @@ import miwu.miot.model.request.GetParams
 import miwu.miot.model.request.SetParams
 
 class TransportMiotDeviceClientTest {
+    @Test
+    fun actionRequiresOneReceiptForTheRequestedDeviceServiceAndAction() = runBlocking {
+        val expected = """{"did":"device","siid":1,"aiid":2,"code":0,"out":[42]}"""
+        val invalid = listOf(
+            "[]",
+            "[$expected,$expected]",
+            """[{"did":"other","siid":1,"aiid":2,"code":0,"out":[99]}]""",
+            """[{"did":"device","siid":3,"aiid":2,"code":0}]""",
+            """[{"did":"device","siid":1,"aiid":3,"code":-7}]""",
+        )
+        fun client(actions: String) = FakeDeviceClient(
+            actionResponse = Json.decodeFromString("""{"code":0,"result":$actions}"""),
+        )
+        for (actions in invalid) {
+            val result = client(actions).action(device(), 1, 2)
+            assertTrue(result.exceptionOrNull()?.cause is MiotParseException)
+        }
+        assertEquals(listOf(42), client("[$expected]").action(device(), 1, 2).getOrThrow())
+    }
+
+    @Test
+    fun missingOrUnrelatedWriteResultsCannotConfirmACommand() = runBlocking {
+        val responses = listOf(
+            "[]",
+            """[{"did":"other","siid":1,"piid":2,"code":0}]""",
+            """[{"did":"device","siid":1,"piid":3,"code":-7}]""",
+            """[{"did":"device","siid":2,"piid":2,"code":1}]""",
+        )
+        for (response in responses) {
+            val client = FakeDeviceClient(
+                setResponse = Json.decodeFromString("""{"code":0,"result":$response}"""),
+            )
+            val result = client.set(device(), arrayOf((1 to 2) to false))
+            assertTrue(result.exceptionOrNull()?.cause is MiotParseException)
+        }
+    }
+
+    @Test
+    fun batchWritesMatchEachRequestedPropertyRegardlessOfResponseOrder() = runBlocking {
+        val client = FakeDeviceClient(
+            setResponse = Json.decodeFromString(
+                """{"code":0,"result":[{"did":"device","siid":1,"piid":3,"code":1},
+                    {"did":"device","siid":1,"piid":2,"code":0}]}"""
+            ),
+        )
+        val writes = arrayOf((1 to 2) to true, (1 to 3) to false)
+        assertEquals(Unit, client.set(device(), writes).getOrThrow())
+        val partial = client.set(device(), writes + ((1 to 4) to true))
+        assertTrue(partial.exceptionOrNull()?.cause is MiotParseException)
+    }
+
+    @Test
+    fun aMalformedSiblingDoesNotDiscardValidReadingsOrMixDevices() = runBlocking {
+        val client = FakeDeviceClient(
+            getResponse = Json.decodeFromString(
+                """{"code":0,"result":[{"did":"device","siid":1,"piid":2,"code":0,"value":false},
+                    {"siid":1,"piid":3,"code":-1},
+                    {"did":"other","siid":1,"piid":2,"code":0,"value":true}]}"""
+            ),
+        )
+        val response = client.get(device(), arrayOf(1 to 2, 1 to 3)).getOrThrow()
+        assertEquals(false, response.result.single().value)
+    }
+
+    @Test
+    fun pendingEntryIsAcceptedForCommandsOnly() = runBlocking {
+        val properties = Json.decodeFromString<MiotResponse<PropertyList>>(
+            """{"code":0,"result":[{"did":"device","siid":1,"piid":2,"code":1}]}"""
+        )
+        val client = FakeDeviceClient(
+            getResponse = properties,
+            setResponse = properties,
+            actionResponse = Json.decodeFromString(
+                """{"code":0,"result":[{"did":"device","siid":1,"aiid":2,"code":1}]}"""
+            ),
+        )
+
+        assertEquals(Unit, client.set(device(), arrayOf((1 to 2) to false)).getOrThrow())
+        assertEquals(Unit, client.action(device(), 1, 2).getOrThrow())
+        assertEquals(1, client.get(device(), arrayOf(1 to 2)).getOrThrow().result.single().code)
+    }
+
+    @Test
+    fun pendingEntryDoesNotMaskTopLevelOrSiblingRejection() = runBlocking {
+        val client = FakeDeviceClient(
+            setResponse = Json.decodeFromString(
+                """{"code":0,"result":[{"did":"device","siid":1,"piid":2,"code":1},
+                    {"did":"device","siid":1,"piid":3,"code":-7}]}"""
+            ),
+            actionResponse = MiotResponse(1, "denied", ActionList()),
+        )
+        val set = client.set(device(), arrayOf((1 to 2) to false, (1 to 3) to true))
+        val action = client.action(device(), 1, 2)
+        assertEquals(-7, (set.exceptionOrNull() as MiotBusinessException).code)
+        assertEquals(1, (action.exceptionOrNull() as MiotBusinessException).code)
+    }
+
     @Test
     fun getPreservesBusinessErrorTypeAndCode() = runBlocking {
         val client = FakeDeviceClient(

@@ -37,6 +37,20 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
+tasks.register<JavaExec>("deviceCoverage") {
+    group = "verification"
+    description = "按本地 MIoT 实例检查设备注册、组件绑定与可读写能力"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("miwu.widget.DeviceCoverageKt")
+    val samples = providers.gradleProperty("miwu.spec.samples")
+    val report = layout.buildDirectory.file("reports/device-coverage.tsv")
+    doFirst {
+        require(samples.isPresent) { "请用 -Pmiwu.spec.samples 指定存放公开实例 JSON 的目录" }
+        args(samples.get(), report.get().asFile.absolutePath)
+    }
+}
+
 miwuPublishing {
     name = "MiWu Support"
     group = "io.github.sky130.miwu"

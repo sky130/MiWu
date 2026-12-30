@@ -25,6 +25,7 @@ import miwu.annotation.Mock
 import miwu.miot.model.spec.SpecAtt
 import miwu.miot.model.miot.MiotDevice
 import miwu.processor.MiwuProcessor
+import miwu.processor.device.deviceNames
 import kotlin.reflect.KClass
 
 internal class MockProcessor(
@@ -67,30 +68,13 @@ internal class MockProcessor(
         declaration: KSClassDeclaration,
         mockMappings: MutableMap<String, ClassName>
     ) {
-        val deviceName = extractDeviceName(declaration)
-        val mockClassName = extractMockClientClassName(declaration)
-
-        if (deviceName != null && mockClassName != null) {
-            mockMappings[deviceName] = mockClassName
-            logger.info("Registered mock: $deviceName -> $mockClassName")
-        } else {
-            logger.error(
-                "Failed to extract wrapped class from @Mock annotation",
-                declaration
-            )
+        val names = declaration.deviceNames()
+        val mock = extractMockClientClassName(declaration)
+        if (names.isEmpty() || mock == null) {
+            logger.error("Failed to extract wrapped class from @Mock annotation", declaration)
+            return
         }
-    }
-
-    private fun extractDeviceName(declaration: KSClassDeclaration): String? {
-        val deviceAnnotation = declaration.annotations
-            .firstOrNull { it.shortName.asString() == DEVICE_ANNOTATION_NAME }
-            ?: return null
-
-        val nameArgument = deviceAnnotation.arguments
-            .firstOrNull { it.name?.asString() == "model" }
-            ?: return null
-
-        return nameArgument.value as? String
+        names.forEach { mockMappings[it] = mock }
     }
 
     private fun extractMockClientClassName(declaration: KSClassDeclaration): ClassName? {
@@ -200,7 +184,6 @@ internal class MockProcessor(
         private const val PACKAGE_NAME = "miwu.support.generated.mock"
         private const val OBJECT_NAME = "MockRegistry"
         private const val MOCK_ANNOTATION_NAME = "Mock"
-        private const val DEVICE_ANNOTATION_NAME = "Device"
         private const val MOCK_CLIENT_ARGUMENT_NAME = "client"
         private val MiwuDeviceKClass =
             KClass::class.asTypeName()

@@ -14,7 +14,7 @@ class MotorDirectionButton : MiwuWidget<Boolean>() {
     override val icon get() = when (direction) {
         Direction.Up -> Icons.PointUp
         Direction.Down -> Icons.PointDown
-        Direction.Open -> Icons.CurtainOpen
+        Direction.Open, Direction.FlatOpen -> Icons.CurtainOpen
         Direction.Close -> Icons.CurtainClose
         null -> super.icon
     }
@@ -56,6 +56,7 @@ class MotorDirectionButton : MiwuWidget<Boolean>() {
         Up("Up", "Rising", "Up"),
         Down("Down", "Down"),
         Open("Open", "Opening"),
+        FlatOpen("Flat-Open"),
         Close("Close", "Closing");
 
         internal fun matches(status: String?) = status != null && status in movingStates

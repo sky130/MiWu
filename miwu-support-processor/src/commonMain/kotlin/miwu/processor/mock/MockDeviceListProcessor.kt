@@ -17,6 +17,136 @@ import com.squareup.kotlinpoet.ksp.writeTo
 import miwu.processor.MiwuProcessor
 import java.io.File
 
+internal data class MockDeviceConfig(
+    val enabled: Boolean,
+    val devices: List<MockDevice>,
+)
+
+internal data class MockDevice(
+    val name: String,
+    val did: String,
+    val model: String,
+    val specType: String,
+    val category: String,
+    val description: String?,
+    val isOnline: Boolean,
+    val mac: String,
+    val uid: String,
+    val roomName: String?,
+)
+
+private data class MockDeviceDraft(
+    val line: Int,
+    val fields: LinkedHashMap<String, String?> = linkedMapOf(),
+)
+
+private const val DEFAULT_CATEGORY = "other"
+private const val DEFAULT_MAC = "00:00:00:00:00:00"
+private const val DEFAULT_UID = "114514"
+private const val ROOT_INDENT = 0
+private const val DEVICE_INDENT = 2
+private const val DEVICE_FIELD_INDENT = 4
+private val DID_PATTERN = Regex("mock-[a-z0-9][a-z0-9-]*")
+private val MODEL_PATTERN = Regex("[a-z0-9][a-z0-9._-]*")
+private val TOKEN_PATTERN = Regex("[a-z][a-z0-9-]*")
+private val MAC_PATTERN = Regex("[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}")
+private val SPEC_TYPE_PATTERN = Regex(
+    "urn:miot-spec-v2:device:[a-z0-9-]+:0000[A-Fa-f0-9]{4}:[a-z0-9._-]+:[0-9]+(?::[A-Fa-f0-9]{8})?"
+)
+private val DEVICE_KEYS = setOf(
+    "name",
+    "did",
+    "model",
+    "specType",
+    "category",
+    "description",
+    "isOnline",
+    "mac",
+    "uid",
+    "roomName",
+)
+
+internal fun parseMockDeviceConfig(lines: List<String>): MockDeviceConfig {
+    var enabled = true
+    var enabledSeen = false
+    var devicesSeen = false
+    var inDevices = false
+    var currentDevice: MockDeviceDraft? = null
+    val devices = mutableListOf<MockDeviceDraft>()
+
+    lines.forEachIndexed { index, rawLine ->
+        require('\t' !in rawLine) {
+            yamlError(index, "tabs are not supported for indentation")
+        }
+        val line = rawLine.stripYamlComment(index).trimEnd()
+        if (line.isBlank()) return@forEachIndexed
+
+        val indent = line.takeWhile { it == ' ' }.length
+        if (indent != line.takeWhile(Char::isWhitespace).length) {
+            yamlError(index, "indentation must use spaces")
+        }
+        val content = line.trim()
+
+        when {
+            indent == ROOT_INDENT -> {
+                currentDevice = null
+                val (key, value) = content.parseField(index)
+                when (key) {
+                    "enabled" -> {
+                        if (enabledSeen) yamlError(index, "duplicate root key: enabled")
+                        enabledSeen = true
+                        enabled = value?.toBooleanYaml()
+                            ?: yamlError(index, "enabled must be true or false")
+                    }
+
+                    "devices" -> {
+                        if (devicesSeen) yamlError(index, "duplicate root key: devices")
+                        if (value != null) yamlError(index, "devices must not have an inline value")
+                        devicesSeen = true
+                        inDevices = true
+                    }
+
+                    else -> yamlError(index, "unsupported root key: $key")
+                }
+            }
+
+            !inDevices -> yamlError(index, "mock device fields must be under devices")
+
+            indent == DEVICE_INDENT && (content == "-" || content.startsWith("- ")) -> {
+                val device = MockDeviceDraft(line = index + 1)
+                devices += device
+                currentDevice = device
+                content.removePrefix("-").trim().takeIf(String::isNotEmpty)?.let { field ->
+                    device.putField(index, field)
+                }
+            }
+
+            indent == DEVICE_FIELD_INDENT -> {
+                val device = currentDevice ?: yamlError(index, "device field must start with '-'")
+                device.putField(index, content)
+            }
+
+            else -> yamlError(index, "expected a device at two spaces or a field at four spaces")
+        }
+    }
+
+    if (!devicesSeen) yamlError(lines.size - 1, "missing root key: devices")
+
+    val parsedDevices = devices.map(MockDeviceDraft::toMockDevice)
+    parsedDevices.groupBy(MockDevice::did)
+        .filterValues { it.size > 1 }
+        .keys
+        .firstOrNull()
+        ?.let { duplicateDid ->
+            error("mock-devices.yaml contains duplicate did: $duplicateDid")
+        }
+
+    return MockDeviceConfig(
+        enabled = enabled,
+        devices = parsedDevices,
+    )
+}
+
 internal class MockDeviceListProcessor(
     private val options: Map<String, String>,
     private val codeGenerator: CodeGenerator,
@@ -43,97 +173,7 @@ internal class MockDeviceListProcessor(
             return MockDeviceConfig(enabled = false, devices = emptyList())
         }
 
-        return parseYaml(file.readLines())
-    }
-
-    private fun parseYaml(lines: List<String>): MockDeviceConfig {
-        var enabled = true
-        var inDevices = false
-        var currentDevice: MutableMap<String, String?>? = null
-        val devices = mutableListOf<MutableMap<String, String?>>()
-
-        lines.forEachIndexed { index, rawLine ->
-            val line = rawLine.stripComment().trimEnd()
-            if (line.isBlank()) return@forEachIndexed
-
-            val indent = line.takeWhile(Char::isWhitespace).length
-            val content = line.trim()
-
-            if (indent == 0) {
-                when {
-                    content == "devices:" -> {
-                        inDevices = true
-                        currentDevice = null
-                    }
-
-                    content.startsWith("enabled:") -> {
-                        enabled = content.valueAfterColon()?.toBooleanYaml()
-                            ?: errorAt(index, "enabled must be true or false")
-                    }
-
-                    else -> errorAt(index, "unsupported root key")
-                }
-                return@forEachIndexed
-            }
-
-            if (!inDevices) errorAt(index, "mock device fields must be under devices")
-
-            if (content.startsWith("- ")) {
-                currentDevice = mutableMapOf<String, String?>()
-                    .also(devices::add)
-
-                val firstField = content.removePrefix("- ").trim()
-                if (firstField.isNotEmpty()) {
-                    currentDevice.putField(index, firstField)
-                }
-                return@forEachIndexed
-            }
-
-            val device = currentDevice ?: errorAt(index, "device field must start with '-'")
-            device.putField(index, content)
-        }
-
-        val parsedDevices = devices.mapIndexedNotNull { index, device ->
-            device.toMockDevice(index)
-        }
-        parsedDevices.groupBy(MockDevice::did)
-            .filterValues { it.size > 1 }
-            .keys
-            .firstOrNull()
-            ?.let { duplicateDid -> error("mock-devices.yaml contains duplicate did: $duplicateDid") }
-
-        return MockDeviceConfig(
-            enabled = enabled,
-            devices = parsedDevices
-        )
-    }
-
-    private fun MutableMap<String, String?>.putField(index: Int, content: String) {
-        val key = content.substringBefore(':').trim()
-        if (key == content) errorAt(index, "expected key: value")
-        if (key !in DEVICE_KEYS) errorAt(index, "unsupported device key: $key")
-        this[key] = content.valueAfterColon()
-    }
-
-    private fun Map<String, String?>.toMockDevice(index: Int): MockDevice? {
-        fun required(key: String): String {
-            return this[key]?.takeIf(String::isNotBlank)
-                ?: errorAt(index, "device missing required key: $key")
-        }
-
-        return MockDevice(
-            name = required("name"),
-            did = required("did"),
-            model = required("model"),
-            specType = required("specType"),
-            isOnline = this["isOnline"]?.toBooleanYaml()
-                ?: true,
-            mac = this["mac"]?.takeIf(String::isNotBlank)
-                ?: DEFAULT_MAC,
-            uid = this["uid"]?.takeIf(String::isNotBlank)
-                ?: DEFAULT_UID,
-            roomName = this["roomName"]?.takeIf(String::isNotBlank),
-        )
+        return parseMockDeviceConfig(file.readLines())
     }
 
     private fun generate(config: MockDeviceConfig) {
@@ -148,7 +188,7 @@ internal class MockDeviceListProcessor(
                     .addProperty(
                         PropertySpec.builder(
                             "devices",
-                            List::class.asClassName().parameterizedBy(MiotDevice)
+                            List::class.asClassName().parameterizedBy(MiotDevice),
                         )
                             .initializer(createDevicesCode(config.devices))
                             .build()
@@ -156,9 +196,34 @@ internal class MockDeviceListProcessor(
                     .addProperty(
                         PropertySpec.builder(
                             "rooms",
-                            Map::class.asClassName().parameterizedBy(String::class.asClassName(), String::class.asClassName())
+                            Map::class.asClassName().parameterizedBy(
+                                String::class.asClassName(),
+                                String::class.asClassName(),
+                            ),
                         )
                             .initializer(createRoomsCode(config.devices))
+                            .build()
+                    )
+                    .addProperty(
+                        PropertySpec.builder(
+                            "categories",
+                            Map::class.asClassName().parameterizedBy(
+                                String::class.asClassName(),
+                                String::class.asClassName(),
+                            ),
+                        )
+                            .initializer(createCategoriesCode(config.devices))
+                            .build()
+                    )
+                    .addProperty(
+                        PropertySpec.builder(
+                            "descriptions",
+                            Map::class.asClassName().parameterizedBy(
+                                String::class.asClassName(),
+                                String::class.asClassName(),
+                            ),
+                        )
+                            .initializer(createDescriptionsCode(config.devices))
                             .build()
                     )
                     .build()
@@ -175,10 +240,7 @@ internal class MockDeviceListProcessor(
             .indent()
             .apply {
                 devices.forEach { device ->
-                    add(
-                        "%M(\n",
-                        MockMiotDevice
-                    )
+                    add("%M(\n", MockMiotDevice)
                     indent()
                     add("name = %S,\n", device.name)
                     add("did = %S,\n", device.did)
@@ -200,14 +262,28 @@ internal class MockDeviceListProcessor(
         val rooms = devices.mapNotNull { device ->
             device.roomName?.let { roomName -> device.did to roomName }
         }
-        if (rooms.isEmpty()) return CodeBlock.of("emptyMap()")
+        return createStringMapCode(rooms)
+    }
+
+    private fun createCategoriesCode(devices: List<MockDevice>): CodeBlock {
+        return createStringMapCode(devices.map { it.did to it.category })
+    }
+
+    private fun createDescriptionsCode(devices: List<MockDevice>): CodeBlock {
+        return createStringMapCode(devices.mapNotNull { device ->
+            device.description?.let { description -> device.did to description }
+        })
+    }
+
+    private fun createStringMapCode(entries: List<Pair<String, String>>): CodeBlock {
+        if (entries.isEmpty()) return CodeBlock.of("emptyMap()")
 
         return CodeBlock.builder()
             .add("mapOf(\n")
             .indent()
             .apply {
-                rooms.forEach { (did, roomName) ->
-                    add("%S to %S,\n", did, roomName)
+                entries.forEach { (key, value) ->
+                    add("%S to %S,\n", key, value)
                 }
             }
             .unindent()
@@ -215,91 +291,128 @@ internal class MockDeviceListProcessor(
             .build()
     }
 
-    private fun String.valueAfterColon(): String? {
-        return substringAfter(':', missingDelimiterValue = "")
-            .trim()
-            .takeIf(String::isNotEmpty)
-            ?.unquote()
-    }
-
-    private fun String.stripComment(): String {
-        var singleQuoted = false
-        var doubleQuoted = false
-
-        forEachIndexed { index, char ->
-            when (char) {
-                '\'' -> if (!doubleQuoted) singleQuoted = !singleQuoted
-                '"' -> if (!singleQuoted && (index == 0 || this[index - 1] != '\\')) {
-                    doubleQuoted = !doubleQuoted
-                }
-
-                '#' -> if (!singleQuoted && !doubleQuoted) {
-                    return substring(0, index)
-                }
-            }
-        }
-
-        return this
-    }
-
-    private fun String.unquote(): String {
-        return when {
-            length >= 2 && first() == '"' && last() == '"' ->
-                substring(1, lastIndex).replace("\\\"", "\"").replace("\\\\", "\\")
-
-            length >= 2 && first() == '\'' && last() == '\'' ->
-                substring(1, lastIndex).replace("''", "'")
-
-            else -> this
-        }
-    }
-
-    private fun String.toBooleanYaml(): Boolean? {
-        return when (lowercase()) {
-            "true" -> true
-            "false" -> false
-            else -> null
-        }
-    }
-
-    private fun errorAt(index: Int, message: String): Nothing {
-        error("mock-devices.yaml line ${index + 1}: $message")
-    }
-
-    private data class MockDeviceConfig(
-        val enabled: Boolean,
-        val devices: List<MockDevice>,
-    )
-
-    private data class MockDevice(
-        val name: String,
-        val did: String,
-        val model: String,
-        val specType: String,
-        val isOnline: Boolean,
-        val mac: String,
-        val uid: String,
-        val roomName: String?,
-    )
-
     private companion object {
         private const val OPTION_ENABLED = "miwu.mock.enabled"
         private const val OPTION_FILE_PATH = "miwu.mock.filePath"
         private const val GENERATED_PACKAGE = "com.github.miwu.mock"
         private const val OBJECT_NAME = "GeneratedMockDevices"
-        private const val DEFAULT_MAC = "00:00:00:00:00:00"
-        private const val DEFAULT_UID = "114514"
-        private val DEVICE_KEYS = setOf(
-            "name",
-            "did",
-            "model",
-            "specType",
-            "isOnline",
-            "mac",
-            "uid",
-            "roomName",
-        )
         private val MiotDevice = ClassName("miwu.miot.model.miot", "MiotDevice")
         private val MockMiotDevice = MemberName("miwu.support.mock", "MockMiotDevice")
     }
+}
+
+private fun MockDeviceDraft.putField(index: Int, content: String) {
+    val (key, value) = content.parseField(index)
+    if (key !in DEVICE_KEYS) {
+        yamlError(index, "unsupported device key: $key")
+    }
+    if (fields.containsKey(key)) yamlError(index, "duplicate device key: $key")
+    fields[key] = value
+}
+
+private fun MockDeviceDraft.toMockDevice(): MockDevice {
+    fun required(key: String): String {
+        return fields[key]?.takeIf(String::isNotBlank)
+            ?: yamlError(line - 1, "device missing required key: $key")
+    }
+
+    val name = required("name")
+    val did = required("did")
+    val model = required("model")
+    val specType = required("specType")
+    val category = fields["category"]?.takeIf(String::isNotBlank) ?: DEFAULT_CATEGORY
+    val description = fields["description"]?.takeIf(String::isNotBlank)
+    val isOnline = fields["isOnline"]?.let {
+        it.toBooleanYaml() ?: yamlError(line - 1, "isOnline must be true or false")
+    } ?: true
+    val mac = fields["mac"]?.takeIf(String::isNotBlank) ?: DEFAULT_MAC
+    val uid = fields["uid"]?.takeIf(String::isNotBlank) ?: DEFAULT_UID
+    val roomName = fields["roomName"]?.takeIf(String::isNotBlank)
+
+    if (!DID_PATTERN.matches(did)) yamlError(line - 1, "did must start with mock- and use lowercase letters, digits, or '-'")
+    if (!MODEL_PATTERN.matches(model)) yamlError(line - 1, "model contains unsupported characters")
+    if (!SPEC_TYPE_PATTERN.matches(specType)) yamlError(line - 1, "specType is not a released MIoT device URN")
+    if (!TOKEN_PATTERN.matches(category)) yamlError(line - 1, "category must use lowercase letters, digits, or '-'")
+    if ('\n' in name || '\r' in name) yamlError(line - 1, "name must be a single line")
+    if ('\n' in description.orEmpty() || '\r' in description.orEmpty()) {
+        yamlError(line - 1, "description must be a single line")
+    }
+    if (!MAC_PATTERN.matches(mac)) yamlError(line - 1, "mac must use the form 00:00:00:00:00:00")
+    if (uid.toLongOrNull() == null) yamlError(line - 1, "uid must be a decimal number")
+
+    return MockDevice(
+        name = name,
+        did = did,
+        model = model,
+        specType = specType,
+        category = category,
+        description = description,
+        isOnline = isOnline,
+        mac = mac,
+        uid = uid,
+        roomName = roomName,
+    )
+}
+
+private fun String.parseField(index: Int): Pair<String, String?> {
+    val separator = indexOf(':')
+    if (separator <= 0) yamlError(index, "expected key: value")
+    val key = substring(0, separator).trim()
+    val rawValue = substring(separator + 1).trim()
+    return key to rawValue.takeIf(String::isNotEmpty)?.parseYamlScalar(index)
+}
+
+private fun String.parseYamlScalar(index: Int): String? {
+    if (this == "null" || this == "~") return null
+    if (firstOrNull() == '"' || firstOrNull() == '\'') {
+        val quote = first()
+        if (lastOrNull() != quote) yamlError(index, "quoted value is not closed")
+        return when (quote) {
+            '"' -> substring(1, lastIndex).replace("\\\"", "\"").replace("\\\\", "\\")
+            '\'' -> substring(1, lastIndex).replace("''", "'")
+            else -> this
+        }
+    }
+    return this
+}
+
+private fun String.stripYamlComment(index: Int): String {
+    var singleQuoted = false
+    var doubleQuoted = false
+    var escaped = false
+    var cursor = 0
+
+    while (cursor < length) {
+        val char = this[cursor]
+        when {
+            char == '\'' && !doubleQuoted -> {
+                if (singleQuoted && cursor + 1 < length && this[cursor + 1] == '\'') {
+                    cursor++
+                } else {
+                    singleQuoted = !singleQuoted
+                }
+            }
+
+            char == '"' && !singleQuoted && !escaped -> doubleQuoted = !doubleQuoted
+            char == '\\' && doubleQuoted -> escaped = !escaped
+            char == '#' && !singleQuoted && !doubleQuoted -> return substring(0, cursor)
+            char != '\\' -> escaped = false
+        }
+        cursor++
+    }
+
+    if (singleQuoted || doubleQuoted) yamlError(index, "quoted value is not closed")
+    return this
+}
+
+private fun String.toBooleanYaml(): Boolean? {
+    return when (lowercase()) {
+        "true" -> true
+        "false" -> false
+        else -> null
+    }
+}
+
+private fun yamlError(index: Int, message: String): Nothing {
+    error("mock-devices.yaml line ${index.coerceAtLeast(0) + 1}: $message")
 }

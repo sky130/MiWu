@@ -34,6 +34,6 @@ class MiotDeviceClientImpl(@InjectedParam user: MiotUser) : TransportMiotDeviceC
     override suspend fun requestSetProperties(body: SetParams) =
         authenticatedRequest { service.setDeviceAtt(body) }
     override suspend fun requestAction(body: ActionBody) =
-        authenticatedRequest { service.doAction(body) }
+        authenticatedRequest { service.doAction(body).toMiotResponse() }
     override fun close() = client.close()
 }

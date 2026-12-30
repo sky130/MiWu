@@ -10,12 +10,24 @@ import miwu.support.MiwuWidget
 @ControlPanel
 @Bind<Property>("air-conditioner", "target-temperature")
 @Bind<Property>("dehumidifier", "target-humidity")
+@Bind<Property>("humidifier", "target-humidity")
+@Bind<Property>("heater", "target-temperature")
+@Bind<Property>("thermostat", "target-temperature")
 class NumberValueController : NumericControl<Number>() {
     override fun convert(value: Number) = value
 }
 
 abstract class NumericControl<T : Number> : MiwuWidget<T>() {
     protected abstract fun convert(value: Number): T
+
+    /** 仅缩短与规格属性匹配的标准目标名称，保留厂商定制的文案。 */
+    val controlLabel by lazy {
+        val name = propertyName.removePrefix("target-")
+        if (name == propertyName || descriptionTranslation != translateHelper.translate(propertyName)) {
+            return@lazy descriptionTranslation
+        }
+        translateHelper.translate(name).takeUnless { it == name || it.isBlank() } ?: descriptionTranslation
+    }
 
     internal override fun bindRange(range: SpecAtt.Property.ValueRange) {
         field.setValueRange(convert(range.min), convert(range.max), convert(range.step))

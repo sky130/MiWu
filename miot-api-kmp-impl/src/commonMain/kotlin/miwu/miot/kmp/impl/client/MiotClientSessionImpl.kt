@@ -49,7 +49,7 @@ class MiotClientSessionImpl(
         override suspend fun requestSetProperties(body: SetParams) =
             miotService.setDeviceAtt(body)
 
-        override suspend fun requestAction(body: ActionBody) = miotService.doAction(body)
+        override suspend fun requestAction(body: ActionBody) = miotService.doAction(body).toMiotResponse()
     }
 
     override fun close() = httpClient.close()

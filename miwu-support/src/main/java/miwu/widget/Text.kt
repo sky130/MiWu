@@ -18,6 +18,7 @@ import miwu.support.unit.ValueUnit
 @Bind<Property>("power-consumption", "power-consumption")
 @Bind<Property>("power-consumption", "electric-current")
 @Bind<Property>("power-consumption", "voltage")
+@Bind<Property>("charger", "total-power")
 class Text : MiwuWidget<String>() {
     // 只有规格明确写出爆炸下限时，才把百分比细化为 %LEL。
     override val valueUnit by lazy {

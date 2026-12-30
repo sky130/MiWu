@@ -19,6 +19,10 @@ import miwu.annotation.widget.*
 @Bind<Property>("ceiling-fan", "on")
 @Bind<Property>("diffuser", "on")
 @Bind<Property>("audio-video-amplifier", "on")
+@Bind<Property>("charger", "port-one-switch")
+@Bind<Property>("charger", "port-two-switch")
+@Bind<Property>("charger", "port-three-switch")
+@Bind<Property>("charger", "port-four-switch")
 class SwitchBar : SwitchControl() {
     override val icon get() = Icons.Power
     override val isMultiAttribute = true
@@ -30,6 +34,13 @@ class SwitchBar : SwitchControl() {
     val title: String
         get() {
             if (serviceName == "light" && deviceType != "light") return serviceDescriptionTranslation
+            if (serviceName == "charger") return when (propertyName) {
+                "port-one-switch" -> "C1"
+                "port-two-switch" -> "C2"
+                "port-three-switch" -> "C3"
+                "port-four-switch" -> "A"
+                else -> descriptionTranslation
+            }
             if (serviceName != "camera-control") return descriptionTranslation
             val cameras = miotSpecAtt.services.filter { it.name == serviceName }
             if (cameras.size <= 1) return descriptionTranslation

@@ -60,7 +60,16 @@ class WidgetLoader(
     }
 
     private fun acceptsService(service: SpecAtt.Service) = allowedServices == null ||
-        (service.type.startsWith(SERVICE_PREFIX) && service.name in allowedServices)
+        service.name in allowedServices && (
+            service.type.startsWith(SERVICE_PREFIX) || service.isAp01Charger()
+        )
+
+    private fun acceptsProperty(service: SpecAtt.Service, property: SpecAtt.Property): Boolean =
+        allowedServices == null || property.type.startsWith(PROPERTY_PREFIX) || service.isAp01Charger()
+
+    private fun SpecAtt.Service.isAp01Charger(): Boolean =
+        deviceType == "electric-power" &&
+            type == "urn:njcuk-spec:service:charger:00007802:njcuk-ap01:1"
 
     fun loadWidgets(specAtt: SpecAtt): List<WidgetHolder> = buildList {
         val properties = mutableSetOf<Pair<Int, Int>>()
@@ -72,7 +81,7 @@ class WidgetLoader(
             if (thermostat && specAtt.services.any { it.name == deviceType }) continue
             for (property in service.properties.orEmpty()) {
                 if (thermostat && property.name != "temperature") continue
-                if (allowedServices != null && !property.type.startsWith(PROPERTY_PREFIX)) continue
+                if (!acceptsProperty(service, property)) continue
                 val type = PropertyRegistry.registry[service.name to property.name] ?: continue
                 if (type.java !in supportWidget || !properties.add(service.iid to property.iid)) continue
                 createPropertyWidgets(type, service, property, specAtt).forEach { widget ->
@@ -148,7 +157,7 @@ class WidgetLoader(
                     val (service, property) = services.flatMap { service ->
                         service.properties.orEmpty().filter { it.name == binding.item }.map { service to it }
                     }.singleOrNull() ?: continue
-                    if (allowedServices != null && !property.type.startsWith(PROPERTY_PREFIX)) continue
+                    if (!acceptsProperty(service, property)) continue
                     val widget = binding.create()
                     if (!configureProperty(widget, service, property, specAtt)) continue
                     service to widget

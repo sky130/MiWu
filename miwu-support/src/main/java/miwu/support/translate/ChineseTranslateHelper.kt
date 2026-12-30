@@ -100,6 +100,8 @@ object ChineseTranslateHelper : TranslateHelper {
         "electric current" to "电流",
         "voltage" to "电压",
         "electric power" to "功率",
+        "scene mode" to "场景模式",
+        "total power" to "总功率",
         "power" to "电源",
 
         // 环境与传感器

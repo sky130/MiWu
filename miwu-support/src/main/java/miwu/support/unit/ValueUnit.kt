@@ -26,6 +26,7 @@ object ValueUnit {
         Minutes -> "min"
         Pascal -> "Pa"
         Arcdegrees -> "Rad"
+        "watt" -> "W"
         else -> if (unit.equals("kWh", ignoreCase = true)) "kWh" else unit
     }
 

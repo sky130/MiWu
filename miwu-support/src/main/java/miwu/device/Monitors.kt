@@ -2,7 +2,10 @@ package miwu.device
 
 import miwu.annotation.Device
 import miwu.annotation.DeviceServices
+import miwu.annotation.Mock
 import miwu.annotation.Widgets
+import miwu.layout.ChargerLayout
+import miwu.mock.ChargerMockClient
 import miwu.support.MiwuDevice
 import miwu.widget.ApplianceReading
 import miwu.widget.Text
@@ -100,6 +103,7 @@ class RemoteBattery : MiwuDevice()
 class Massager : MiwuDevice()
 
 @Device("electric-power")
+@Mock(ChargerMockClient::class)
 @Device("night-light")
 @Device("oral-irrigator")
 @Device("phone")
@@ -107,8 +111,8 @@ class Massager : MiwuDevice()
 @Device("watch")
 @Device("shaver")
 @Device("vibration-sensor")
-@DeviceServices("battery")
-@Widgets(ApplianceReading::class)
+@DeviceServices("battery", "charger")
+@Widgets(ApplianceReading::class, ChargerLayout::class)
 class BatteryMonitor : MiwuDevice()
 
 @Device("bike")

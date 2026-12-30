@@ -486,3 +486,49 @@ class VacuumMockClient(
         }
     }
 }
+
+class ChargerMockClient(
+    mockScope: CoroutineScope,
+    specAtt: SpecAtt,
+    device: MiotDevice,
+) : MockMiotDeviceClient(mockScope, specAtt, device) {
+    override fun onInit() {
+        if (specAtt.type !in AP01_TYPES) return
+
+        services("charger").forEach { service ->
+            setDescription(service.spec, "scene-mode", "AI")
+            CHARGER_PORTS.forEachIndexed { index, (propertyName, watts) ->
+                val property = service.property(propertyName) ?: return@forEachIndexed
+                setValue(service.spec, property, index == 0)
+                service.registerProperty(propertyName) { _, store, origin ->
+                    store[service.iid to property.iid] = origin
+                    val total = CHARGER_PORTS.sumOf { (name, value) ->
+                        val port = service.property(name)
+                        if (port != null && store[service.iid to port.iid] == true) value else 0
+                    }
+                    service.property("total-power")?.let { totalPower ->
+                        store[service.iid to totalPower.iid] = totalPower.normalizeValue(total)
+                    }
+                }
+            }
+            service.property("total-power")?.let { totalPower ->
+                val initial = CHARGER_PORTS.first().second
+                setValue(service.spec, totalPower, totalPower.normalizeValue(initial))
+            }
+        }
+    }
+
+    private companion object {
+        val AP01_TYPES = setOf(
+            "urn:miot-spec-v2:device:electric-power:0000A0BA:njcuk-ap01:1",
+            "urn:miot-spec-v2:device:electric-power:0000A0BA:njcuk-ap01:2",
+            "urn:miot-spec-v2:device:electric-power:0000A0BA:njcuk-ap01:3",
+        )
+        val CHARGER_PORTS = listOf(
+            "port-one-switch" to 65,
+            "port-two-switch" to 45,
+            "port-three-switch" to 30,
+            "port-four-switch" to 18,
+        )
+    }
+}
